@@ -1,0 +1,19 @@
+# Secret / Environment files
+.env
+.env.*
+!.env.example
+Web.Secrets.config
+
+# IDE & Editor
+.vs/
+.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Build & Packages
+bin/
+obj/
+packages/
+*.log

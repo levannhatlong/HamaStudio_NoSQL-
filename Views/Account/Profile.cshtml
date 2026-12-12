@@ -1,0 +1,534 @@
+@model HamaStudio.Models.KhachHang
+@{
+    ViewBag.Title = "Hồ sơ cá nhân | Hama Studio";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+
+    var recentBookings = ViewBag.RecentBookings as List<HamaStudio.Models.DatLich> ?? new List<HamaStudio.Models.DatLich>();
+    int totalBookings = ViewBag.TotalBookings != null ? (int)ViewBag.TotalBookings : recentBookings.Count;
+    string activeTab = TempData["ActiveTab"] as string ?? "profile";
+
+    string displayName = !string.IsNullOrWhiteSpace(Model?.HoTen) ? Model.HoTen.Trim() : (Model?.TenDangNhap ?? "Thành viên");
+    var nameParts = displayName.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+    string initials = nameParts.Length >= 2
+        ? (nameParts[0][0].ToString() + nameParts[nameParts.Length - 1][0].ToString()).ToUpper()
+        : displayName.Substring(0, Math.Min(2, displayName.Length)).ToUpper();
+}
+
+<style>
+    :root {
+        --primary-dark: #1a1a1a;
+        --accent-gold: #c5a880;
+        --bg-soft: #fdfdfd;
+        --text-muted: #6c757d;
+        --card-radius: 12px;
+        --transition: all 0.3s cubic-bezier(0.165, 0.84, 0.44, 1);
+    }
+
+    .profile-header {
+        padding: 56px 0;
+        background: linear-gradient(to bottom, #f9f9f9, var(--bg-soft));
+        border-bottom: 1px solid #eee;
+        margin-bottom: 44px;
+    }
+
+    .auth-card {
+        background: #fff;
+        border-radius: var(--card-radius);
+        padding: 30px;
+        border: 1px solid #f0f0f0;
+        box-shadow: 0 10px 30px rgba(0,0,0,0.02);
+    }
+
+    .avatar-monogram {
+        width: 96px;
+        height: 96px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #1a1a1a, #3a3126);
+        color: #f3e5cc;
+        font-family: 'Playfair Display', serif;
+        font-size: 1.9rem;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 3px solid var(--accent-gold);
+        letter-spacing: 1px;
+    }
+
+    .profile-nav-link {
+        display: flex;
+        align-items: center;
+        padding: 14px 24px;
+        color: var(--text-muted);
+        text-decoration: none;
+        font-size: 0.85rem;
+        font-weight: 600;
+        transition: var(--transition);
+        border-left: 3px solid transparent;
+        cursor: pointer;
+        background: transparent;
+        border-top: 0;
+        border-right: 0;
+        border-bottom: 0;
+        width: 100%;
+        text-align: left;
+    }
+
+        .profile-nav-link:hover {
+            color: var(--primary-dark);
+            background: #fcfcfc;
+        }
+
+        .profile-nav-link.active {
+            color: var(--primary-dark);
+            background: #fff9f0;
+            border-left-color: var(--accent-gold);
+        }
+
+        .profile-nav-link i {
+            font-size: 1.1rem;
+            margin-right: 14px;
+        }
+
+    .auth-label {
+        font-size: 0.65rem;
+        text-transform: uppercase;
+        letter-spacing: 2px;
+        font-weight: 700;
+        color: var(--text-muted);
+        margin-bottom: 8px;
+        display: block;
+    }
+
+    .auth-input {
+        border: none;
+        border-bottom: 1px solid #e5e5e5;
+        border-radius: 0;
+        padding: 10px 0;
+        font-size: 0.95rem;
+        background: transparent;
+        width: 100%;
+        outline: none;
+        transition: var(--transition);
+        font-weight: 500;
+        color: inherit;
+    }
+
+        .auth-input:focus {
+            border-color: var(--accent-gold);
+        }
+
+        .auth-input[readonly], .auth-input:disabled {
+            color: var(--text-muted);
+            border-bottom-style: dashed;
+        }
+
+    .status-badge {
+        font-size: 0.65rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        padding: 4px 12px;
+        border-radius: 50px;
+        letter-spacing: 0.8px;
+        white-space: nowrap;
+    }
+
+    .status-confirmed { background: #f4efe6; color: #8c6d3f; }
+    .status-completed { background: #e8f5e9; color: #2e7d32; }
+    .status-cancelled { background: #fdecea; color: #c62828; }
+    .status-pending { background: #f3f4f6; color: #6c757d; }
+
+    .btn-gold-outline {
+        border: 1px solid var(--accent-gold);
+        color: var(--accent-gold);
+        background: transparent;
+        padding: 8px 20px;
+        border-radius: 6px;
+        font-weight: 600;
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        transition: var(--transition);
+    }
+
+        .btn-gold-outline:hover {
+            background: var(--accent-gold);
+            color: white;
+        }
+
+    .btn-premium-save {
+        background: var(--primary-dark);
+        color: white;
+        padding: 14px 36px;
+        border-radius: 6px;
+        border: none;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 1.5px;
+        font-size: 0.8rem;
+        transition: var(--transition);
+    }
+
+        .btn-premium-save:hover {
+            background: var(--accent-gold);
+            transform: translateY(-2px);
+        }
+
+    .notif-item {
+        padding: 16px;
+        border-radius: 10px;
+        border: 1px solid #f0f0f0;
+        margin-bottom: 12px;
+        display: flex;
+        align-items: flex-start;
+        gap: 14px;
+    }
+
+    [data-bs-theme="dark"] .profile-header {
+        background: linear-gradient(to bottom, #161618, #121214);
+        border-bottom-color: #2a2a2e;
+    }
+
+    [data-bs-theme="dark"] .auth-card {
+        background: #1b1b1f;
+        border-color: #2c2c31;
+    }
+
+    [data-bs-theme="dark"] .profile-nav-link:hover {
+        color: #f3f3f5;
+        background: #232328;
+    }
+
+    [data-bs-theme="dark"] .profile-nav-link.active {
+        color: #f3f3f5;
+        background: rgba(197, 168, 128, 0.14);
+    }
+
+    [data-bs-theme="dark"] .auth-input {
+        border-bottom-color: #35353c;
+    }
+
+    [data-bs-theme="dark"] .notif-item {
+        border-color: #2c2c31;
+        background: #202025;
+    }
+
+    [data-bs-theme="dark"] .btn-premium-save {
+        background: var(--accent-gold);
+        color: #141416;
+    }
+</style>
+
+<div class="profile-header">
+    <div class="container">
+        <span style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 4px; color: var(--accent-gold); font-weight: 700;">Account</span>
+        <h1 class="serif display-5 fw-bold mt-2 mb-0">Hồ sơ cá nhân</h1>
+    </div>
+</div>
+
+<div class="container pb-5">
+    <div class="row g-4 g-lg-5">
+        <!-- Sidebar -->
+        <div class="col-lg-3">
+            <div class="auth-card text-center mb-4">
+                <div class="mb-3">
+                    <div class="avatar-monogram" data-no-i18n>@initials</div>
+                </div>
+                <h5 class="serif fw-bold mb-1" data-no-i18n>@displayName</h5>
+                <p class="text-muted small mb-1" data-no-i18n>@@@Model.TenDangNhap</p>
+                <p class="text-muted mb-0" style="font-size: 0.7rem; text-transform: uppercase; letter-spacing: 1px;">
+                    @totalBookings lịch chụp • @(Model.NgayDangKy.HasValue ? "Từ " + Model.NgayDangKy.Value.ToString("MM/yyyy") : "Thành viên Hama")
+                </p>
+            </div>
+
+            <div class="auth-card p-0 overflow-hidden">
+                <div class="py-2">
+                    <button type="button" class="profile-nav-link @(activeTab == "profile" ? "active" : "")" data-tab="profile" onclick="switchProfileTab('profile')">
+                        <i class="bi bi-person-bounding-box"></i> Thông tin cá nhân
+                    </button>
+                    <a href="/Booking/MyBookings" class="profile-nav-link">
+                        <i class="bi bi-collection-play"></i> Lịch đã đặt
+                    </a>
+                    <button type="button" class="profile-nav-link @(activeTab == "notifications" ? "active" : "")" data-tab="notifications" onclick="switchProfileTab('notifications')">
+                        <i class="bi bi-bell"></i> Thông báo
+                        @if (recentBookings.Any())
+                        {
+                            <span class="badge rounded-pill ms-auto" style="background: var(--accent-gold); color: #1a1a1a;">@recentBookings.Count</span>
+                        }
+                    </button>
+                    <button type="button" class="profile-nav-link @(activeTab == "security" ? "active" : "")" data-tab="security" onclick="switchProfileTab('security')">
+                        <i class="bi bi-shield-check"></i> Bảo mật &amp; Mật khẩu
+                    </button>
+                    <div style="height: 1px; background: rgba(128,128,128,0.2); margin: 10px 24px;"></div>
+                    <a href="/Account/Logout" class="profile-nav-link text-danger">
+                        <i class="bi bi-power"></i> Đăng xuất
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main content -->
+        <div class="col-lg-9">
+            <!-- TAB 1: THÔNG TIN CÁ NHÂN -->
+            <div id="tab-profile" class="profile-tab-pane @(activeTab == "profile" ? "" : "d-none")">
+                <div class="auth-card mb-4">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
+                        <h4 class="serif fw-bold m-0">Chi tiết tài khoản</h4>
+                        <button type="button" class="btn-gold-outline" id="editBtn" onclick="enableEdit()">
+                            <i class="bi bi-pencil-square me-1"></i> Chỉnh sửa thông tin
+                        </button>
+                    </div>
+
+                    @if (TempData["ProfileSuccess"] != null)
+                    {
+                        <div class="alert alert-success small mb-4">
+                            <i class="bi bi-check-circle-fill me-2"></i>@TempData["ProfileSuccess"]
+                        </div>
+                    }
+                    @if (TempData["ProfileError"] != null)
+                    {
+                        <div class="alert alert-danger small mb-4">
+                            <i class="bi bi-exclamation-circle-fill me-2"></i>@TempData["ProfileError"]
+                        </div>
+                    }
+
+                    <form action="/Account/Update" method="post">
+                        @Html.AntiForgeryToken()
+                        <div class="row g-4">
+                            <div class="col-md-6">
+                                <label class="auth-label" for="profHoTen">Họ và tên</label>
+                                <input id="profHoTen" type="text" class="auth-input editable-field" value="@Model.HoTen" name="HoTen" readonly required />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="auth-label" for="profUsername">Tên đăng nhập</label>
+                                <input id="profUsername" type="text" class="auth-input" value="@Model.TenDangNhap" readonly disabled />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="auth-label" for="profEmail">Địa chỉ Email</label>
+                                <input id="profEmail" type="email" class="auth-input editable-field" value="@Model.Email" name="Email" readonly />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="auth-label" for="profPhone">Số điện thoại</label>
+                                <input id="profPhone" type="tel" class="auth-input editable-field" value="@Model.SoDienThoai" name="SoDienThoai" placeholder="Chưa cập nhật" readonly />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="auth-label" for="profGender">Giới tính</label>
+                                <select id="profGender" class="auth-input editable-field" name="GioiTinh" disabled>
+                                    <option value="" @(string.IsNullOrEmpty(Model.GioiTinh) ? "selected" : "")>-- Chọn giới tính --</option>
+                                    <option value="Nam" @(Model.GioiTinh == "Nam" ? "selected" : "")>Nam</option>
+                                    <option value="Nữ" @(Model.GioiTinh == "Nữ" || Model.GioiTinh == "Nu" ? "selected" : "")>Nữ</option>
+                                    <option value="Khác" @(Model.GioiTinh == "Khác" || Model.GioiTinh == "Khac" ? "selected" : "")>Khác</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="auth-label" for="profDob">Ngày sinh</label>
+                                <input id="profDob" type="date" class="auth-input editable-field"
+                                       value="@(Model.NgaySinh.HasValue ? Model.NgaySinh.Value.ToString("yyyy-MM-dd") : "")"
+                                       name="NgaySinh" readonly />
+                            </div>
+                            <div class="col-12">
+                                <label class="auth-label" for="profAddress">Địa chỉ thường trú</label>
+                                <input id="profAddress" type="text" class="auth-input editable-field" value="@Model.DiaChi" name="DiaChi" placeholder="Chưa cập nhật địa chỉ" readonly />
+                            </div>
+                        </div>
+
+                        <div id="saveBtnWrapper" class="mt-4 pt-2 text-end" style="display: none;">
+                            <button type="button" class="btn btn-link text-muted text-decoration-none me-3" onclick="disableEdit()">Hủy bỏ</button>
+                            <button type="submit" class="btn-premium-save shadow-sm">Lưu thay đổi</button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Hoạt động gần đây -->
+                <div class="auth-card">
+                    <div class="d-flex align-items-center justify-content-between mb-4">
+                        <h5 class="serif fw-bold m-0">Lịch chụp gần đây</h5>
+                        <a href="/Booking/MyBookings" class="small fw-bold text-uppercase text-decoration-none" style="color: var(--accent-gold); letter-spacing: 1px;">
+                            Xem tất cả <i class="bi bi-chevron-right ms-1" style="font-size: 0.7rem;"></i>
+                        </a>
+                    </div>
+
+                    @if (recentBookings.Any())
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-borderless align-middle mb-0" style="min-width: 560px;">
+                                <thead class="border-bottom">
+                                    <tr class="text-muted small text-uppercase">
+                                        <th class="ps-0 py-3">Dịch vụ</th>
+                                        <th class="py-3">Ngày chụp</th>
+                                        <th class="py-3">Trạng thái</th>
+                                        <th class="text-end pe-0 py-3">Tổng tiền</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var item in recentBookings)
+                                    {
+                                        string statusText = item.TrangThai ?? "Chờ xác nhận";
+                                        string badgeClass = statusText.Contains("Hoàn thành") ? "status-completed"
+                                            : statusText.Contains("Đã xác nhận") ? "status-confirmed"
+                                            : statusText.Contains("Hủy") ? "status-cancelled"
+                                            : "status-pending";
+                                        string thumbUrl = !string.IsNullOrEmpty(item.DichVu?.LinkAnhDaiDien)
+                                            ? item.DichVu.LinkAnhDaiDien
+                                            : "https://images.unsplash.com/photo-1519225421980-715cb0215aed?w=100";
+                                        <tr class="border-bottom">
+                                            <td class="ps-0 py-3">
+                                                <div class="d-flex align-items-center gap-3">
+                                                    <img src="@thumbUrl" alt="@(item.DichVu?.TenDichVu)" class="rounded-3" width="44" height="44" style="object-fit: cover;" />
+                                                    <div>
+                                                        <p class="fw-bold mb-0 small" data-no-i18n>@(item.DichVu?.TenDichVu ?? ("Gói dịch vụ #" + item.MaDichVu))</p>
+                                                        <span class="text-muted" style="font-size: 11px;" data-no-i18n>Mã đơn: #HM@item.MaDatLich</span>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <p class="mb-0 small fw-medium">@item.NgayChup.ToString("dd/MM/yyyy")</p>
+                                                <span class="text-muted small">@item.KhungGio</span>
+                                            </td>
+                                            <td><span class="status-badge @badgeClass">@statusText</span></td>
+                                            <td class="text-end pe-0 fw-bold small">@((item.TongTien ?? 0).ToString("N0")) ₫</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="text-center py-4">
+                            <i class="bi bi-calendar2-x fs-2 text-muted d-block mb-2"></i>
+                            <p class="text-muted small mb-3">Bạn chưa có lịch chụp nào tại Hama Studio.</p>
+                            <a href="/Booking" class="btn-gold-outline text-decoration-none d-inline-block">Đặt lịch chụp ngay</a>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <!-- TAB 2: THÔNG BÁO -->
+            <div id="tab-notifications" class="profile-tab-pane @(activeTab == "notifications" ? "" : "d-none")">
+                <div class="auth-card">
+                    <h4 class="serif fw-bold mb-4">Thông báo của bạn</h4>
+                    @if (recentBookings.Any())
+                    {
+                        foreach (var item in recentBookings)
+                        {
+                            decimal tong = item.TongTien ?? 0;
+                            decimal daCoc = item.SoTienDaCoc ?? 0;
+                            decimal conLai = Math.Max(0, tong - daCoc);
+                            string statusText = item.TrangThai ?? "Chờ xác nhận";
+                            <div class="notif-item">
+                                <div class="fs-4" style="color: var(--accent-gold);">
+                                    <i class="bi @(statusText.Contains("Hoàn thành") ? "bi-check-circle-fill text-success" : statusText.Contains("Hủy") ? "bi-x-circle-fill text-danger" : "bi-bell-fill")"></i>
+                                </div>
+                                <div class="flex-grow-1">
+                                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                        <strong class="small">Đơn đặt lịch #HM@item.MaDatLich — @(item.DichVu?.TenDichVu ?? "Chụp ảnh")</strong>
+                                        <span class="text-muted" style="font-size: 0.75rem;">@item.NgayChup.ToString("dd/MM/yyyy") • @item.KhungGio</span>
+                                    </div>
+                                    <p class="small text-muted mb-1 mt-1">
+                                        Trạng thái hiện tại: <strong>@statusText</strong>.
+                                        @if (!string.IsNullOrEmpty(item.LinkAnhBanGiao))
+                                        {
+                                            <span> Album ảnh của bạn đã sẵn sàng!</span>
+                                        }
+                                        else if (conLai > 0 && !statusText.Contains("Hủy"))
+                                        {
+                                            <span> Số tiền còn lại cần thanh toán: <strong>@conLai.ToString("N0") ₫</strong>.</span>
+                                        }
+                                    </p>
+                                    <div class="d-flex gap-3 mt-2">
+                                        <a href="/Booking/MyBookings" class="small fw-bold text-decoration-none" style="color: var(--accent-gold);">Xem chi tiết đơn</a>
+                                        @if (!string.IsNullOrEmpty(item.LinkAnhBanGiao))
+                                        {
+                                            <a href="@item.LinkAnhBanGiao" target="_blank" rel="noopener noreferrer" class="small fw-bold text-success text-decoration-none">Mở link ảnh <i class="bi bi-box-arrow-up-right"></i></a>
+                                        }
+                                        else if (conLai > 0 && !statusText.Contains("Hủy"))
+                                        {
+                                            <a href="/Booking/PayRemaining/@item.MaDatLich" class="small fw-bold text-primary text-decoration-none">Thanh toán phần còn lại</a>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    }
+                    else
+                    {
+                        <div class="text-center py-5">
+                            <i class="bi bi-bell-slash fs-2 text-muted d-block mb-2"></i>
+                            <p class="text-muted small mb-0">Hiện chưa có thông báo nào.</p>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <!-- TAB 3: BẢO MẬT & ĐỔI MẬT KHẨU -->
+            <div id="tab-security" class="profile-tab-pane @(activeTab == "security" ? "" : "d-none")">
+                <div class="auth-card">
+                    <h4 class="serif fw-bold mb-2">Bảo mật &amp; Đổi mật khẩu</h4>
+                    <p class="text-muted small mb-4">Cập nhật mật khẩu định kỳ để bảo vệ tài khoản và lịch chụp của bạn.</p>
+
+                    @if (TempData["SecuritySuccess"] != null)
+                    {
+                        <div class="alert alert-success small mb-4">
+                            <i class="bi bi-check-circle-fill me-2"></i>@TempData["SecuritySuccess"]
+                        </div>
+                    }
+                    @if (TempData["SecurityError"] != null)
+                    {
+                        <div class="alert alert-danger small mb-4">
+                            <i class="bi bi-exclamation-circle-fill me-2"></i>@TempData["SecurityError"]
+                        </div>
+                    }
+
+                    <form action="/Account/ChangePassword" method="post" style="max-width: 480px;">
+                        @Html.AntiForgeryToken()
+                        <div class="mb-4">
+                            <label class="auth-label" for="currentPwd">Mật khẩu hiện tại</label>
+                            <input id="currentPwd" type="password" name="CurrentPassword" class="auth-input" placeholder="Nhập mật khẩu hiện tại" required />
+                        </div>
+                        <div class="mb-4">
+                            <label class="auth-label" for="newPwd">Mật khẩu mới</label>
+                            <input id="newPwd" type="password" name="NewPassword" class="auth-input" placeholder="Tối thiểu 6 ký tự" minlength="6" required />
+                        </div>
+                        <div class="mb-4">
+                            <label class="auth-label" for="confirmNewPwd">Xác nhận mật khẩu mới</label>
+                            <input id="confirmNewPwd" type="password" name="ConfirmNewPassword" class="auth-input" placeholder="Nhập lại mật khẩu mới" minlength="6" required />
+                        </div>
+                        <button type="submit" class="btn-premium-save shadow-sm">Cập nhật mật khẩu</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        function enableEdit() {
+            document.querySelectorAll('.editable-field').forEach(function (input) {
+                input.removeAttribute('readonly');
+                input.removeAttribute('disabled');
+            });
+            document.getElementById('editBtn').style.display = 'none';
+            document.getElementById('saveBtnWrapper').style.display = 'block';
+            var first = document.querySelector('.editable-field');
+            if (first) first.focus();
+        }
+
+        function disableEdit() {
+            location.reload();
+        }
+
+        function switchProfileTab(tabName) {
+            document.querySelectorAll('.profile-tab-pane').forEach(function (el) {
+                el.classList.add('d-none');
+            });
+            var target = document.getElementById('tab-' + tabName);
+            if (target) target.classList.remove('d-none');
+
+            document.querySelectorAll('.profile-nav-link[data-tab]').forEach(function (btn) {
+                btn.classList.toggle('active', btn.getAttribute('data-tab') === tabName);
+            });
+        }
+    </script>
+}

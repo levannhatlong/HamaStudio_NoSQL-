@@ -1,0 +1,2294 @@
+@{
+    ViewBag.Title = "Đặt lịch & Thanh toán | Hama Studio Experience";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+}
+
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+
+<style>
+    :root {
+        --primary-dark: #1a1a1a;
+        --accent-gold: #c5a880;
+        --bg-soft: #fdfdfd;
+        --text-muted: #6c757d;
+        --btn-radius: 8px;
+        --card-radius: 16px;
+        --transition: all 0.4s cubic-bezier(0.165, 0.84, 0.44, 1);
+    }
+
+    body {
+        font-family: 'Montserrat', sans-serif;
+        background-color: var(--bg-soft);
+        color: var(--primary-dark);
+    }
+
+    .serif {
+        font-family: 'Playfair Display', serif;
+    }
+
+    /* ===== PROGRESS BAR ===== */
+    .booking-progress-container {
+        max-width: 600px;
+        margin: 0 auto 40px;
+    }
+
+    .progress-step-bar {
+        position: relative;
+        display: flex;
+        justify-content: space-between;
+    }
+
+    .progress-step-bar::before {
+        content: '';
+        position: absolute;
+        top: 50%;
+        left: 0;
+        height: 2px;
+        width: 100%;
+        background: #e2e2e2;
+        z-index: 1;
+        transform: translateY(-50%);
+    }
+
+    .progress-line-fill {
+        position: absolute;
+        top: 50%;
+        left: 0;
+        height: 2px;
+        width: 0%;
+        background: var(--accent-gold);
+        z-index: 1;
+        transform: translateY(-50%);
+        transition: width 0.4s ease;
+    }
+
+    .step-item {
+        position: relative;
+        z-index: 2;
+        background: var(--bg-soft);
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        border: 2px solid #e2e2e2;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 700;
+        font-size: 0.85rem;
+        transition: var(--transition);
+        color: var(--text-muted);
+    }
+
+    .step-item.active {
+        border-color: var(--accent-gold);
+        background: var(--primary-dark);
+        color: white;
+    }
+
+    .step-item.completed {
+        border-color: var(--accent-gold);
+        background: var(--accent-gold);
+        color: white;
+    }
+
+    .step-label-custom {
+        position: absolute;
+        top: 45px;
+        left: 50%;
+        transform: translateX(-50%);
+        font-size: 0.65rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        white-space: nowrap;
+        color: var(--text-muted);
+        transition: var(--transition);
+    }
+
+    .step-item.active .step-label-custom {
+        color: var(--primary-dark);
+    }
+
+    /* ===== SEARCH & CARDS ===== */
+    .search-wrapper {
+        position: relative;
+        max-width: 100%;
+        margin-bottom: 25px;
+    }
+
+    .search-input {
+        width: 100%;
+        padding: 14px 20px 14px 50px;
+        border-radius: 30px;
+        border: 1px solid #e0e0e0;
+        background: white;
+        font-size: 0.85rem;
+        transition: var(--transition);
+        outline: none;
+    }
+
+    .search-input:focus {
+        border-color: var(--accent-gold);
+        box-shadow: 0 10px 25px rgba(197, 168, 128, 0.1);
+    }
+
+    .search-icon {
+        position: absolute;
+        left: 20px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: var(--accent-gold);
+        font-size: 1rem;
+    }
+
+    .booking-pkg-card {
+        background: white;
+        border: 1px solid #eee;
+        border-radius: var(--card-radius);
+        overflow: hidden;
+        transition: var(--transition);
+        cursor: pointer;
+        display: flex;
+        height: 140px;
+        align-items: stretch;
+    }
+
+    .booking-pkg-card img {
+        width: 140px;
+        min-width: 140px;
+        height: 100%;
+        object-fit: cover;
+        transition: var(--transition);
+    }
+
+    .pkg-content {
+        padding: 15px 20px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        flex-grow: 1;
+        overflow: hidden;
+    }
+
+    .booking-pkg-card:hover {
+        border-color: var(--accent-gold);
+        transform: translateY(-3px);
+        box-shadow: 0 10px 20px rgba(0,0,0,0.03);
+    }
+
+    .booking-pkg-card.selected {
+        border: 2px solid var(--accent-gold);
+        background: #fdfaf6;
+    }
+
+    .booking-pkg-card.selected img {
+        filter: brightness(0.95);
+    }
+
+    /* ===== INPUTS & EXTRAS ===== */
+    .input-luxury {
+        border: none;
+        border-bottom: 1.5px solid #eee;
+        padding: 12px 0;
+        font-size: 0.95rem;
+        background: transparent;
+        width: 100%;
+        outline: none;
+        transition: var(--transition);
+        font-weight: 500;
+    }
+
+    /* Fallback: Hide Google Maps error watermark to allow manual typing */
+    .pac-target-input {
+        background-image: none !important;
+    }
+
+    /* ===== CUSTOM MODAL ===== */
+    .custom-modal-overlay {
+        position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+        background: rgba(0,0,0,0.4);
+        display: flex; align-items: center; justify-content: center;
+        z-index: 9999;
+        opacity: 0; visibility: hidden;
+        transition: all 0.3s ease;
+        backdrop-filter: blur(4px);
+    }
+    .custom-modal-overlay.active {
+        opacity: 1; visibility: visible;
+    }
+    .custom-modal-box {
+        background: #fff; padding: 40px 30px; border-radius: 16px;
+        text-align: center; max-width: 380px; width: 90%;
+        transform: translateY(-20px) scale(0.95);
+        transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        box-shadow: 0 15px 35px rgba(0,0,0,0.2);
+    }
+    .custom-modal-overlay.active .custom-modal-box {
+        transform: translateY(0) scale(1);
+    }
+
+    .input-luxury:focus {
+        border-color: var(--accent-gold);
+    }
+
+    .extra-item {
+        padding: 15px;
+        border: 1px solid #eee;
+        border-radius: var(--btn-radius);
+        transition: var(--transition);
+        cursor: pointer;
+        background: white;
+    }
+
+    .extra-item:hover {
+        border-color: var(--accent-gold);
+        background: #fcfbf9;
+    }
+
+    /* ===== TIME & CALENDAR ===== */
+    .sidebar-box {
+        background: white;
+        border-radius: var(--card-radius);
+        padding: 35px;
+        box-shadow: 0 15px 35px rgba(0,0,0,0.03);
+        border: 1px solid #f0f0f0;
+    }
+
+    .cal-day {
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        border: none;
+        background: transparent;
+        font-size: 0.8rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin: 3px auto;
+        transition: var(--transition);
+        font-weight: 600;
+    }
+
+    .cal-day:hover:not(:disabled) {
+        background: #f0f0f0;
+    }
+
+    .cal-day.selected {
+        background: var(--primary-dark) !important;
+        color: white !important;
+    }
+
+    .cal-day.today {
+        color: var(--accent-gold);
+        font-weight: 700;
+        border: 1px solid var(--accent-gold);
+    }
+
+    .time-slot {
+        background: #f8f9fa;
+        border: 1px solid #eee;
+        border-radius: var(--btn-radius);
+        padding: 10px;
+        font-size: 0.8rem;
+        font-weight: 600;
+        width: 100%;
+        transition: var(--transition);
+    }
+
+    .time-slot:hover {
+        border-color: var(--accent-gold);
+        background: white;
+    }
+
+    .time-slot.selected {
+        background: var(--primary-dark);
+        color: white;
+        border-color: var(--primary-dark);
+    }
+
+    /* ===== PAYMENT SELECTION ===== */
+    .pay-card-option {
+        border: 1.5px solid #eee;
+        border-radius: var(--card-radius);
+        padding: 25px;
+        cursor: pointer;
+        transition: var(--transition);
+        background: white;
+        position: relative;
+        overflow: hidden;
+    }
+
+    .pay-card-option:hover {
+        border-color: var(--accent-gold);
+        transform: translateY(-3px);
+    }
+
+    .pay-card-option.active {
+        border-color: var(--accent-gold);
+        background: #fdfbf7;
+    }
+
+    .pay-card-option.active::after {
+        content: '\eb7a';
+        font-family: 'bootstrap-icons';
+        position: absolute;
+        top: 15px;
+        right: 15px;
+        color: var(--accent-gold);
+        font-size: 1.2rem;
+    }
+
+    .payment-method-btn {
+        border: 1px solid #ddd;
+        background: white;
+        padding: 15px;
+        border-radius: var(--btn-radius);
+        display: flex;
+        align-items: center;
+        gap: 15px;
+        cursor: pointer;
+        transition: var(--transition);
+        width: 100%;
+        text-align: left;
+    }
+
+    .payment-method-btn:hover {
+        border-color: var(--accent-gold);
+        background: #fafaf8;
+    }
+
+    .payment-method-btn.active {
+        border-color: var(--accent-gold);
+        background: #fdfaf5;
+        font-weight: 600;
+    }
+
+    /* ===== BTNS ===== */
+    .btn-premium {
+        background: var(--primary-dark);
+        color: white;
+        border-radius: var(--btn-radius);
+        padding: 14px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        border: 1px solid var(--primary-dark);
+        width: 100%;
+        transition: var(--transition);
+        font-size: 0.8rem;
+        display: block;
+        text-align: center;
+        text-decoration: none;
+    }
+
+    .btn-premium:hover {
+        background: transparent;
+        color: var(--primary-dark);
+    }
+
+    .btn-outline-premium {
+        background: transparent;
+        color: var(--primary-dark);
+        border: 1px solid #ddd;
+        border-radius: var(--btn-radius);
+        padding: 14px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        transition: var(--transition);
+        text-align: center;
+        text-decoration: none;
+        display: block;
+        font-size: 0.8rem;
+    }
+
+    .btn-outline-premium:hover {
+        border-color: var(--primary-dark);
+        background: var(--primary-dark);
+        color: white;
+    }
+</style>
+
+<div class="container py-5" style="margin-top: 90px;">
+    <!-- Progress Indicator -->
+    <div class="booking-progress-container">
+        <div class="progress-step-bar">
+            <div class="progress-line-fill" id="progressLine"></div>
+            <div class="step-item active" id="stepIndicator1">
+                1
+                <span class="step-label-custom">Thông tin</span>
+            </div>
+            <div class="step-item" id="stepIndicator2">
+                2
+                <span class="step-label-custom">Thanh toán</span>
+            </div>
+            <div class="step-item" id="stepIndicator3">
+                3
+                <span class="step-label-custom">Hoàn tất</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- MAIN FORM FOR MULTI-STEP SUBMISSION -->
+    <form id="bookingWizardForm" method="POST" action="/Booking/Index">
+        @Html.AntiForgeryToken()
+        
+        <!-- Hidden Inputs for Booking details -->
+        <input type="hidden" id="hMaDichVu" name="MaDichVu" value="@ViewBag.SelectedServiceId" />
+        <input type="hidden" id="hNgayChup" name="NgayChup" value="" />
+        <input type="hidden" id="hKhungGio" name="KhungGio" value="" />
+        
+        <!-- Hidden Inputs for Payment details -->
+        <input type="hidden" id="hHinhThucThanhToan" name="HinhThucThanhToan" value="DatCoc" />
+        <input type="hidden" id="hPhuongThucThanhToan" name="PhuongThucThanhToan" value="Chuyển khoản QR" />
+        <input type="hidden" id="hSoTienThanhToan" name="SoTienThanhToan" value="0" />
+        <input type="hidden" id="hTongTienThucTe" name="TongTienThucTe" value="0" />
+
+        <!-- ==================== STEP 1: FILL INFO ==================== -->
+        <div id="step1Container">
+            <div class="row mb-4">
+                <div class="col-12 text-center">
+                    <span class="section-label" style="letter-spacing: 5px;">Hama reservation</span>
+                    <h1 class="serif display-5 fw-bold mt-1">Thông tin đặt lịch</h1>
+                </div>
+            </div>
+
+            @if (ViewBag.Error != null)
+            {
+                <div class="alert alert-danger shadow-sm border-0 mb-4 rounded-3 text-center">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i> @ViewBag.Error
+                </div>
+            }
+
+            <div class="row g-5">
+                <div class="col-lg-7">
+                    <!-- 1. Chọn Gói Dịch Vụ -->
+                    <div class="mb-5">
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <h5 class="serif fw-bold mb-0">1. Chọn gói chụp</h5>
+                            <span class="text-muted small">Vui lòng nhấp chọn 1 dịch vụ bên dưới</span>
+                        </div>
+                        <div class="search-wrapper">
+                            <i class="bi bi-search search-icon"></i>
+                            <input type="text" id="pkgSearch" class="search-input" placeholder="Tìm kiếm gói chụp nhanh..." oninput="filterPackages()">
+                        </div>
+
+                        <div id="packageList" class="d-flex flex-column gap-3">
+                            @if (ViewBag.Services != null)
+                            {
+                                var services = ViewBag.Services as IEnumerable<HamaStudio.Models.DichVu>;
+                                int? selectedId = ViewBag.SelectedServiceId as int?;
+                                foreach (var svc in services)
+                                {
+                                    var addonsJson = Newtonsoft.Json.JsonConvert.SerializeObject((svc.DichVuBoSungs ?? new List<HamaStudio.Models.DichVuBoSung>()).Select(a => new { MaDVBS = a.MaDVBS, TenDVBS = a.TenDVBS, GiaTien = (double)a.GiaTien, MoTa = a.MoTa }));
+                                    <div class="booking-pkg-card @(selectedId == svc.MaDichVu ? "selected" : "")" data-id="@svc.MaDichVu" data-price="@svc.GiaTien" data-addons='@Html.Raw(addonsJson)' onclick="selectPackage(this)">
+                                        <img src="@(string.IsNullOrEmpty(svc.LinkAnhDaiDien) ? Url.Content("~/Content/Images/default.jpg") : (svc.LinkAnhDaiDien.StartsWith("http") ? svc.LinkAnhDaiDien : Url.Content("~/Content/Images/" + svc.LinkAnhDaiDien)))" onerror="this.src='https://images.unsplash.com/photo-1519225421980-715cb0215aed?w=300'" alt="@svc.TenDichVu" />
+                                        <div class="pkg-content position-relative">
+                                            <h6 class="serif fw-bold mb-1 pkg-name">@svc.TenDichVu</h6>
+                                            <p class="text-muted small mb-2 pkg-description">@svc.MoTa</p>
+                                            <div class="fw-bold text-dark">@svc.GiaTien.ToString("N0") ₫</div>
+                                        </div>
+                                    </div>
+                                }
+                            }
+                        </div>
+                        <p id="noResults" class="text-muted mt-3 text-center" style="display:none;">Không tìm thấy gói phù hợp...</p>
+                    </div>
+
+                    <!-- 2. Dịch Vụ Bổ Sung -->
+                    <div class="mb-5">
+                        <h5 class="serif fw-bold mb-3">2. Dịch vụ đi kèm</h5>
+                        <div id="addonsContainer" class="row g-3">
+                            <p class="text-muted small">Vui lòng chọn gói chụp để hiển thị các dịch vụ đi kèm...</p>
+                        </div>
+                    </div>
+
+                    <!-- 3. Địa điểm & Ghi chú -->
+                    <div class="mb-4">
+                        <h5 class="serif fw-bold mb-3">3. Chi tiết buổi chụp</h5>
+                        <div class="mb-4 position-relative">
+                            <!-- Đã ẩn các trường cũ để giữ nguyên DB -->
+                            <div style="display: none;">
+                                <label class="small text-uppercase fw-bold text-muted">Khu vực chụp hình *</label>
+                                <select id="khuVucChup" class="input-luxury fw-bold text-dark mb-4">
+                                    <option value="0" data-name="Nội thành Đà Nẵng" selected>Nội thành Đà Nẵng (Miễn phí)</option>
+                                    <optgroup label="Ngoại thành / Tỉnh khác">
+                                        <option value="500000" data-name="Quảng Nam">Quảng Nam (+ 500.000đ)</option>
+                                        <option value="700000" data-name="Thừa Thiên Huế">Thừa Thiên Huế (+ 700.000đ)</option>
+                                        <option value="1000000" data-name="Quảng Ngãi">Quảng Ngãi (+ 1.000.000đ)</option>
+                                        <option value="1500000" data-name="Bình Định">Bình Định (+ 1.500.000đ)</option>
+                                        <option value="2000000" data-name="Phú Yên">Phú Yên (+ 2.000.000đ)</option>
+                                        <option value="2500000" data-name="Khánh Hòa">Khánh Hòa / Nha Trang (+ 2.500.000đ)</option>
+                                        <option value="3000000" data-name="Lâm Đồng">Lâm Đồng / Đà Lạt (+ 3.000.000đ)</option>
+                                        <option value="3500000" data-name="Bình Thuận">Ninh Thuận / Bình Thuận (+ 3.500.000đ)</option>
+                                        <option value="4000000" data-name="TP. Hồ Chí Minh">TP. Hồ Chí Minh (+ 4.000.000đ)</option>
+                                        <option value="4000000" data-name="Hà Nội">Hà Nội (+ 4.000.000đ)</option>
+                                    </optgroup>
+                                </select>
+                                
+                                <label class="small text-uppercase fw-bold text-muted">Địa chỉ chi tiết *</label>
+                                <input type="text" id="diaDiem" class="input-luxury" placeholder="Số nhà, tên đường, tên quán cafe/resort...">
+                            </div>
+                            <input type="hidden" id="hDiaDiemGop" name="DiaDiem" value="" />
+
+                            <!-- Các trường nhập mới -->
+                            <label for="tinhThanh" class="small text-uppercase fw-bold text-muted">Khu vực chụp hình *</label>
+                            <div class="row g-2 mb-3">
+                                <div class="col-md-4">
+                                    <select id="tinhThanh" class="input-luxury fw-bold text-dark" style="font-size: 0.85rem;" aria-label="Tỉnh/Thành phố" autocomplete="address-level1" onchange="onProvinceManualChange()">
+                                        <option value="">-- Tỉnh/Thành phố --</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-4">
+                                    <select id="quanHuyen" class="input-luxury fw-bold text-dark" style="font-size: 0.85rem;" aria-label="Quận/Huyện" autocomplete="address-level2" onchange="onDistrictManualChange()" disabled>
+                                        <option value="">-- Quận/Huyện --</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-4">
+                                    <select id="phuongXa" class="input-luxury fw-bold text-dark" style="font-size: 0.85rem;" aria-label="Phường/Xã" autocomplete="address-level3" onchange="onWardManualChange()" disabled>
+                                        <option value="">-- Phường/Xã --</option>
+                                    </select>
+                                </div>
+                            </div>
+                            
+                            <label for="soNha" class="small text-uppercase fw-bold text-muted">Địa chỉ chi tiết *</label>
+                            <div class="d-flex gap-2">
+                                <input type="text" id="soNha" class="input-luxury flex-grow-1" autocomplete="street-address" placeholder="VD: 100 Trần Phú, Hà Tĩnh (tự động điền khu vực ở trên)" oninput="onAddressInput()" onkeydown="onAddressKeyDown(event)" required>
+                                <button type="button" class="btn btn-dark rounded-3 d-flex align-items-center justify-content-center" style="width: 48px; height: 45px; flex-shrink: 0;" id="btnConfirmAddress" onclick="calculateDistance()" title="Xác nhận địa chỉ và tính phí">
+                                    <i class="bi bi-check-lg fs-5"></i>
+                                </button>
+                            </div>
+                            <div id="addressAutoHint" class="small text-muted mt-1" style="display: none;"></div>
+                            <div id="distanceResult" class="small mt-2 p-2 rounded-2 bg-light border" style="display: none;"></div>
+                            <div id="mapPicker" class="border" style="height: 300px; width: 100%; border-radius: 8px; margin-top: 10px; display: none; z-index: 1; position: relative;"></div>
+                        </div>
+                        <div class="mb-4">
+                            <label class="small text-uppercase fw-bold text-muted">Số điện thoại liên hệ *</label>
+                            <input type="tel" id="soDienThoai" name="SoDienThoai" class="input-luxury" placeholder="Ví dụ: 0336 486 377" required>
+                        </div>
+                        <div class="mb-4">
+                            <label class="small text-uppercase fw-bold text-muted">Ghi chú yêu cầu đặc biệt</label>
+                            <textarea id="ghiChu" name="GhiChu" class="input-luxury" rows="2" placeholder="Nhập ghi chú của bạn (Ví dụ: Concept cô dâu cổ điển, tone màu ấm, makeup nhẹ nhàng...)"></textarea>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-lg-5">
+                    <div class="sidebar-box sticky-top" style="top:100px;">
+                        <h5 class="serif fw-bold mb-4">4. Thời gian mong muốn</h5>
+                        
+                        <!-- Lịch chụp -->
+                        <div class="mb-4">
+                            <div class="d-flex align-items-center justify-content-between mb-4">
+                                <button type="button" class="btn btn-sm btn-light rounded-circle" id="prevMonth"><i class="bi bi-chevron-left"></i></button>
+                                <span class="fw-bold small text-uppercase ls-1" id="calTitle"></span>
+                                <button type="button" class="btn btn-sm btn-light rounded-circle" id="nextMonth"><i class="bi bi-chevron-right"></i></button>
+                            </div>
+                            <table class="w-100 mb-3 text-center">
+                                <thead><tr class="small fw-bold text-muted"><th>T2</th><th>T3</th><th>T4</th><th>T5</th><th>T6</th><th>T7</th><th>CN</th></tr></thead>
+                                <tbody id="calBody"></tbody>
+                            </table>
+                        </div>
+
+                        <!-- Khung giờ -->
+                        <label class="small text-uppercase fw-bold text-muted mb-3 d-block">Khung giờ buổi chụp</label>
+                        <div class="row g-2 mb-2">
+                            @foreach (var t in new[] { "08:00", "10:00", "14:00", "16:00", "19:00" })
+                            {
+                                <div class="col-4"><button type="button" class="time-slot" data-time="@t">@t</button></div>
+                            }
+                        </div>
+                        <div id="slotNotice" class="small text-success mb-4 d-none"></div>
+
+                        <!-- Tóm tắt -->
+                        <div class="p-3 bg-light rounded-3">
+                            <p class="small fw-bold text-uppercase ls-1 mb-3 border-bottom pb-2" style="color:var(--accent-gold);">Tóm tắt lịch đặt</p>
+                            <div class="d-flex justify-content-between small mb-2"><span>Gói chụp:</span><span id="sumService" class="fw-bold text-end">—</span></div>
+                            <div class="d-flex justify-content-between small mb-2"><span>Ngày chụp:</span><span id="sumDate" class="fw-bold">—</span></div>
+                            <div class="d-flex justify-content-between small mb-2"><span>Khung giờ:</span><span id="sumTime" class="fw-bold">—</span></div>
+                            <div class="d-flex justify-content-between small mb-2"><span>Địa điểm:</span><span id="sumLoc" class="fw-bold text-truncate ms-3" style="max-width:150px">—</span></div>
+                            <div class="d-flex justify-content-between small mb-2"><span>Dịch vụ thêm:</span><span id="sumExtra" class="fw-bold">0 ₫</span></div>
+                            <div class="d-flex justify-content-between small mb-2"><span>Phí di chuyển (<span id="sumDistance">0 km</span>):</span><span id="sumTravelFee" class="fw-bold text-success">Miễn phí</span></div>
+                            <div style="height:1px; background:#ddd; margin:15px 0"></div>
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span class="fw-bold">TỔNG CỘNG</span>
+                                <span id="sumTotal" class="fw-bold text-dark fs-5">0 ₫</span>
+                            </div>
+                        </div>
+
+                        <button type="button" class="btn-premium w-100 mt-4 shadow-sm" onclick="goToStep2()">TIẾN HÀNH THANH TOÁN <i class="bi bi-arrow-right ms-2"></i></button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ==================== STEP 2: PAYMENT METHOD ==================== -->
+        <div id="step2Container" style="display:none;">
+            <div class="row mb-4">
+                <div class="col-12 text-center">
+                    <span class="section-label" style="letter-spacing: 5px;">Hama Checkout</span>
+                    <h1 class="serif display-5 fw-bold mt-1">Thanh toán dịch vụ</h1>
+                    <p class="text-muted small">Vui lòng chọn hình thức thanh toán để tiếp tục quy trình đặt lịch</p>
+                </div>
+            </div>
+
+            <div class="row g-5">
+                <div class="col-lg-7">
+                    <!-- Hình thức thanh toán -->
+                    <h5 class="serif fw-bold mb-4 border-bottom pb-2">1. Lựa chọn hình thức thanh toán</h5>
+                    <div class="row g-3 mb-5">
+                        <div class="col-md-6">
+                            <div class="pay-card-option active" id="payOptionCoc" onclick="selectHinhThucThanhToan('DatCoc')">
+                                <h6 class="fw-bold serif mb-2 text-uppercase ls-1">Đặt cọc trước 30%</h6>
+                                <p class="text-muted small mb-0">Thanh toán cọc để giữ chỗ lịch chụp nhanh chóng. Phần còn lại 70% sẽ thanh toán sau khi hoàn tất buổi chụp.</p>
+                                <div class="mt-3 border-top pt-2">
+                                    <span class="text-muted small">Cọc cần thanh toán:</span><br/>
+                                    <span class="fw-bold text-dark fs-5" id="valPayCoc">0 ₫</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="pay-card-option" id="payOptionHet" onclick="selectHinhThucThanhToan('ThanhToanHet')">
+                                <h6 class="fw-bold serif mb-2 text-uppercase ls-1">Thanh toán 100%</h6>
+                                <p class="text-muted small mb-0">Thanh toán toàn bộ chi phí trong một giao dịch. Tiết kiệm thời gian, nhận trọn gói ưu đãi kèm quà tặng đặc biệt.</p>
+                                <div class="mt-3 border-top pt-2">
+                                    <span class="text-muted small">Tổng thanh toán:</span><br/>
+                                    <span class="fw-bold text-gold fs-5" id="valPayHet">0 ₫</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Phương thức thanh toán -->
+                    <h5 class="serif fw-bold mb-4 border-bottom pb-2">2. Chọn phương thức chuyển tiền</h5>
+                    <div class="d-flex flex-column gap-3 mb-4">
+                        <button type="button" class="payment-method-btn active" id="payMethodQR" onclick="selectPhuongThuc('Chuyển khoản QR')">
+                            <i class="bi bi-qr-code-scan fs-4 text-dark"></i>
+                            <div>
+                                <span class="d-block fw-bold small">Chuyển khoản bằng mã VietQR (Khuyên dùng)</span>
+                                <span class="text-muted d-block" style="font-size:0.75rem;">Mã QR động tự động điền sẵn số tiền và nội dung chuyển khoản an toàn.</span>
+                            </div>
+                        </button>
+                        <button type="button" class="payment-method-btn" id="payMethodATM" onclick="selectPhuongThuc('Thẻ ATM nội địa')">
+                            <i class="bi bi-credit-card-2-front fs-4 text-dark"></i>
+                            <div>
+                                <span class="d-block fw-bold small">Thẻ ATM nội địa / Internet Banking</span>
+                                <span class="text-muted d-block" style="font-size:0.75rem;">Thanh toán an toàn qua cổng ngân hàng Việt Nam.</span>
+                            </div>
+                        </button>
+                        <button type="button" class="payment-method-btn" id="payMethodVisa" onclick="selectPhuongThuc('Thẻ tín dụng')">
+                            <i class="bi bi-credit-card fs-4 text-dark"></i>
+                            <div>
+                                <span class="d-block fw-bold small">Thẻ Visa / Mastercard / JCB quốc tế</span>
+                                <span class="text-muted d-block" style="font-size:0.75rem;">Hỗ trợ tất cả các thẻ tín dụng quốc tế an toàn tuyệt đối.</span>
+                            </div>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="col-lg-5">
+                    <div class="sidebar-box text-center">
+                        <h5 class="serif fw-bold mb-4">Thông tin chuyển tiền</h5>
+
+                        <!-- QR Code panel -->
+                        <div id="panelQR" class="p-3 bg-light rounded-3 shadow-sm mb-4 border border-warning" style="background:#fffcf9 !important;">
+                            <span class="badge bg-warning text-dark mb-3 text-uppercase fw-bold ls-1" style="font-size: 0.65rem;">Quét Mã QR VietQR</span>
+                            
+                            <!-- Dynamic QR Code (VietQR API) -->
+                            <div class="mx-auto bg-white p-3 rounded-3 shadow-sm border border-light" style="width:230px; height:230px;">
+                                <img id="imgQR" src="https://img.vietqr.io/image/MB-0336486377-compact2.png?amount=0&addInfo=HAMA%20LD&accountName=HAMA%20STUDIO" alt="Mã QR thanh toán Hama Studio" class="img-fluid w-100 h-100" />
+                            </div>
+
+                            <p class="text-muted small mt-3 mb-0" style="line-height:1.6;">
+                                Mở ứng dụng Ngân hàng di động (Mobile Banking) của bạn và thực hiện quét mã QR trên để tự động điền thông tin giao dịch.
+                            </p>
+                        </div>
+
+                        <!-- Card/ATM panel placeholder -->
+                        <div id="panelCreditCard" class="p-4 bg-light rounded-3 shadow-sm mb-4 text-start" style="display:none;">
+                            <span class="badge bg-dark text-white mb-3 text-uppercase fw-bold ls-1" style="font-size: 0.65rem;">Cổng thanh toán thẻ</span>
+                            <div class="mb-3">
+                                <label class="small fw-bold text-muted d-block mb-1">Số thẻ ngân hàng</label>
+                                <input type="text" class="form-control" placeholder="4111 2222 3333 4444" style="border-radius:6px; font-size:0.85rem;" />
+                            </div>
+                            <div class="row g-2 mb-3">
+                                <div class="col-6">
+                                    <label class="small fw-bold text-muted d-block mb-1">Hạn sử dụng</label>
+                                    <input type="text" class="form-control" placeholder="MM/YY" style="border-radius:6px; font-size:0.85rem;" />
+                                </div>
+                                <div class="col-6">
+                                    <label class="small fw-bold text-muted d-block mb-1">Mã bảo mật CVV</label>
+                                    <input type="password" class="form-control" placeholder="123" style="border-radius:6px; font-size:0.85rem;" />
+                                </div>
+                            </div>
+                            <div class="mb-1">
+                                <label class="small fw-bold text-muted d-block mb-1">Họ tên chủ thẻ</label>
+                                <input type="text" class="form-control text-uppercase" placeholder="NGUYEN VAN A" style="border-radius:6px; font-size:0.85rem;" />
+                            </div>
+                        </div>
+
+                        <!-- Summary block step 2 -->
+                        <div class="p-3 bg-light rounded-3 text-start mb-4">
+                            <h6 class="serif fw-bold mb-3 border-bottom pb-2" style="font-size: 0.85rem;">Thông tin giao dịch</h6>
+                            <div class="d-flex justify-content-between small mb-2"><span>Số tiền thanh toán:</span><span id="sumStep2Amount" class="fw-bold text-dark fs-5">—</span></div>
+                            <div class="d-flex justify-content-between small mb-2"><span>Nội dung chuyển khoản:</span><span id="sumStep2Content" class="fw-bold text-muted text-uppercase text-end" style="font-size: 0.75rem;">—</span></div>
+                            <div class="d-flex justify-content-between small mb-1"><span>Hình thức:</span><span id="sumStep2HinhThuc" class="fw-bold text-gold small">—</span></div>
+                        </div>
+
+                        <div class="row g-2">
+                            <div class="col-4">
+                                <button type="button" class="btn-outline-premium w-100" onclick="goToStep1()"><i class="bi bi-arrow-left"></i> Quay lại</button>
+                            </div>
+                            <div class="col-8">
+                                <button type="button" class="btn-premium w-100 shadow-sm" onclick="confirmPaymentAndSubmit()"><i class="bi bi-check-circle-fill me-2"></i> Xác nhận đã thanh toán</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+</form>
+</div>
+
+<!-- Custom Error Modal -->
+<div id="customErrorModal" class="custom-modal-overlay">
+    <div class="custom-modal-box">
+        <i class="bi bi-exclamation-triangle-fill text-warning mb-3 d-block" style="font-size: 3.5rem;"></i>
+        <h5 class="serif fw-bold text-dark">Chưa đầy đủ thông tin</h5>
+        <p id="customErrorMessage" class="text-muted small mt-2 mb-4" style="line-height:1.6;"></p>
+        <button type="button" class="btn btn-dark px-5 rounded-pill shadow-sm" onclick="closeErrorModal()">Đã hiểu</button>
+    </div>
+</div>
+
+<!-- Custom Payment Processing Overlay -->
+<div id="paymentLoadingOverlay" class="custom-modal-overlay" style="z-index: 1100;">
+    <div class="custom-modal-box" style="max-width: 420px; padding: 40px 30px;">
+        <div id="paymentSpinner" class="spinner-border text-gold mb-4" role="status" style="width: 3.5rem; height: 3.5rem; border-width: 4px; color: var(--accent-gold) !important;"></div>
+        <div id="paymentSuccessIcon" class="d-none mb-4">
+            <i class="bi bi-check-circle-fill text-success" style="font-size: 4rem;"></i>
+        </div>
+        <h5 id="paymentStatusTitle" class="serif fw-bold text-dark">Đang đối soát giao dịch</h5>
+        <p id="paymentStatusDesc" class="text-muted small mt-2 mb-0" style="line-height:1.6;">
+            Hama Studio đang kết nối cổng ngân hàng để đối soát giao dịch VietQR tự động. Vui lòng không đóng trình duyệt...
+        </p>
+    </div>
+</div>
+
+@section Scripts {
+    <!-- Google Maps đã được thay thế bằng giải pháp OpenStreetMap + OSRM hoàn toàn miễn phí và không cần API Key -->
+    <script>
+        (function () {
+            // ==================== CUSTOM MODAL LOGIC ====================
+            window.showErrorModal = function(msg) {
+                document.getElementById('customErrorMessage').textContent = msg;
+                document.getElementById('customErrorModal').classList.add('active');
+            };
+            window.closeErrorModal = function() {
+                document.getElementById('customErrorModal').classList.remove('active');
+            };
+
+            // ==================== CALENDAR SYSTEM ====================
+            var cur = new Date(); cur.setDate(1);
+            function renderCal() {
+                var y = cur.getFullYear(), m = cur.getMonth();
+                var names = ['Tháng 1', 'Tháng 2', 'Tháng 3', 'Tháng 4', 'Tháng 5', 'Tháng 6', 'Tháng 7', 'Tháng 8', 'Tháng 9', 'Tháng 10', 'Tháng 11', 'Tháng 12'];
+                document.getElementById('calTitle').textContent = names[m] + ', ' + y;
+                var first = new Date(y, m, 1).getDay();
+                var days = new Date(y, m + 1, 0).getDate();
+                var startCol = (first === 0) ? 6 : first - 1;
+                var html = '<tr>', col = 0;
+                
+                // Tránh chọn ngày quá khứ
+                var today = new Date();
+                today.setHours(0,0,0,0);
+
+                for (var i = 0; i < startCol; i++) { html += '<td></td>'; col++; }
+                for (var d = 1; d <= days; d++) {
+                    var cellDate = new Date(y, m, d);
+                    var isDisabled = cellDate < today ? 'disabled style="opacity:0.25; cursor:not-allowed;"' : '';
+                    var isTodayClass = cellDate.toDateString() === today.toDateString() ? 'today' : '';
+                    
+                    html += `<td><button type="button" class="cal-day ${isTodayClass}" ${isDisabled} data-d="${d}" data-m="${m + 1}" data-y="${y}">${d}</button></td>`;
+                    col++; if (col === 7) { html += '</tr><tr>'; col = 0; }
+                }
+                document.getElementById('calBody').innerHTML = html + '</tr>';
+                document.querySelectorAll('.cal-day').forEach(btn => {
+                    btn.onclick = function () {
+                        document.querySelectorAll('.cal-day').forEach(b => b.classList.remove('selected'));
+                        this.classList.add('selected');
+                        var mm = (this.dataset.m).padStart(2, '0');
+                        var dd = (this.dataset.d).padStart(2, '0');
+                        var selectedDate = this.dataset.y + '-' + mm + '-' + dd;
+                        document.getElementById('sumDate').textContent = dd + '/' + mm + '/' + this.dataset.y;
+                        document.getElementById('hNgayChup').value = selectedDate;
+                        
+                        // Gọi hàm kiểm tra trùng lịch (ekip bận)
+                        checkUnavailableSlots(selectedDate);
+                    }
+                });
+            }
+            
+            document.getElementById('prevMonth').onclick = () => { cur.setMonth(cur.getMonth() - 1); renderCal(); };
+            document.getElementById('nextMonth').onclick = () => { cur.setMonth(cur.getMonth() + 1); renderCal(); };
+            renderCal();
+
+            // ==================== CHECK UNAVAILABLE SLOTS ====================
+            function checkUnavailableSlots(dateStr) {
+                // Reset trạng thái tất cả các slot trước khi kiểm tra
+                document.querySelectorAll('.time-slot').forEach(btn => {
+                    btn.removeAttribute('disabled');
+                    btn.style.opacity = '1';
+                    btn.style.pointerEvents = 'auto';
+                    btn.style.backgroundColor = '';
+                    btn.style.color = '';
+                    btn.style.borderColor = '';
+                    btn.title = '';
+                    
+                    const originalTime = btn.dataset.time;
+                    btn.innerHTML = originalTime;
+                    
+                    btn.removeAttribute('data-max');
+                    btn.removeAttribute('data-booked');
+                });
+                
+                document.getElementById('slotNotice').classList.add('d-none');
+
+                var isToday = false;
+                var currentTimeVal = 0;
+                var closestNextSlot = -1;
+
+                var todayDate = new Date();
+                var todayStr = todayDate.getFullYear() + '-' + String(todayDate.getMonth() + 1).padStart(2, '0') + '-' + String(todayDate.getDate()).padStart(2, '0');
+                if (dateStr === todayStr) {
+                    isToday = true;
+                    currentTimeVal = todayDate.getHours() * 60 + todayDate.getMinutes();
+                    
+                    var slotsVals = [];
+                    document.querySelectorAll('.time-slot').forEach(btn => {
+                        var parts = btn.dataset.time.split(':');
+                        slotsVals.push(parseInt(parts[0]) * 60 + parseInt(parts[1]));
+                    });
+                    slotsVals.sort((a,b) => a - b);
+                    
+                    for (let i = 0; i < slotsVals.length; i++) {
+                        if (slotsVals[i] > currentTimeVal) {
+                            closestNextSlot = slotsVals[i];
+                            break;
+                        }
+                    }
+                }
+
+                var serviceId = document.getElementById('hMaDichVu').value;
+                if (!serviceId) return;
+
+                fetch(`/Booking/GetBookedSlots?date=${dateStr}&serviceId=${serviceId}`)
+                    .then(res => res.json())
+                    .then(data => {
+                        if (data.success) {
+                            const maxSlots = data.maxSlots || 1;
+                            const bookedMap = {};
+                            if (data.bookedSlots) {
+                                data.bookedSlots.forEach(s => { bookedMap[s.KhungGio] = s.Count; });
+                            }
+
+                            document.querySelectorAll('.time-slot').forEach(btn => {
+                                const slotTime = btn.dataset.time;
+                                const booked = bookedMap[slotTime] || 0;
+                                const remaining = maxSlots - booked;
+                                
+                                btn.dataset.max = maxSlots;
+                                btn.dataset.booked = booked;
+                                
+                                var parts = slotTime.split(':');
+                                var slotTimeVal = parseInt(parts[0]) * 60 + parseInt(parts[1]);
+                                
+                                var isPassedOrTooClose = false;
+                                if (isToday) {
+                                    if (slotTimeVal <= currentTimeVal || slotTimeVal === closestNextSlot) {
+                                        isPassedOrTooClose = true;
+                                    }
+                                }
+                                
+                                if (remaining <= 0 || isPassedOrTooClose) {
+                                    btn.setAttribute('disabled', 'disabled');
+                                    btn.style.opacity = '0.5';
+                                    btn.style.pointerEvents = 'none';
+                                    btn.style.backgroundColor = '#f8f9fa';
+                                    btn.style.color = '#adb5bd';
+                                    btn.style.borderColor = '#dee2e6';
+                                    
+                                    if (isPassedOrTooClose && remaining > 0) {
+                                        btn.innerHTML = `${slotTime}<br><small style="font-size: 0.65rem; display:block; margin-top:-2px;">Không khả dụng</small>`;
+                                    } else {
+                                        btn.innerHTML = `${slotTime}<br><small style="font-size: 0.65rem; display:block; margin-top:-2px;">Hết chỗ</small>`;
+                                    }
+                                    
+                                    if (btn.classList.contains('selected')) {
+                                        btn.classList.remove('selected');
+                                        document.getElementById('sumTime').textContent = '—';
+                                        document.getElementById('hKhungGio').value = '';
+                                    }
+                                }
+                            });
+                            
+                            updateSlotNotice();
+                        }
+                    })
+                    .catch(err => console.error("Lỗi khi kiểm tra lịch bận:", err));
+            }
+
+            function updateSlotNotice() {
+                var notice = document.getElementById('slotNotice');
+                var selectedBtn = document.querySelector('.time-slot.selected');
+                if (selectedBtn && selectedBtn.dataset.max) {
+                    var max = parseInt(selectedBtn.dataset.max);
+                    var booked = parseInt(selectedBtn.dataset.booked || 0);
+                    var remaining = max - booked;
+                    notice.innerHTML = `<i class="bi bi-info-circle-fill me-1"></i> Khung giờ này còn trống <strong>${remaining}</strong> suất.`;
+                    notice.classList.remove('d-none');
+                } else {
+                    notice.classList.add('d-none');
+                }
+            }
+
+            // ==================== TIME SLOTS ====================
+            document.querySelectorAll('.time-slot').forEach(btn => {
+                btn.onclick = function () {
+                    document.querySelectorAll('.time-slot').forEach(b => b.classList.remove('selected'));
+                    this.classList.add('selected');
+                    var t = this.dataset.time;
+                    document.getElementById('sumTime').textContent = t;
+                    document.getElementById('hKhungGio').value = t;
+                    updateSlotNotice();
+                }
+            });
+
+            // ==================== SERVICE SEARCH & FILTER ====================
+            window.filterPackages = function () {
+                var text = document.getElementById('pkgSearch').value.toLowerCase();
+                var cards = document.querySelectorAll('.booking-pkg-card');
+                var found = 0;
+                cards.forEach(c => {
+                    var name = c.querySelector('.pkg-name').textContent.toLowerCase();
+                    if (name.includes(text)) { c.style.display = 'flex'; found++; }
+                    else { c.style.display = 'none'; }
+                });
+                document.getElementById('noResults').style.display = (found === 0) ? 'block' : 'none';
+            }
+        })();
+
+        // ==================== WIZARD & CALCULATION ====================
+        var basePrice = 0;
+        var totalPrice = 0;
+        var depositPrice = 0;
+        var currentStep = 1;
+        var bookingCodePlaceholder = "HAMA" + Math.floor(1000 + Math.random() * 9000);
+
+        // Biến lưu phí di chuyển
+        var travelFee = 0;
+        var travelDistance = 0;
+        var travelNote = "";
+
+        function selectPackage(card) {
+            var oldId = document.getElementById('hMaDichVu').value;
+            var newId = card.dataset.id;
+            
+            if (oldId && oldId !== newId) {
+                // 1. Reset Dịch vụ đi kèm (Addons)
+                document.querySelectorAll('.extra-cb').forEach(cb => {
+                    cb.checked = false;
+                });
+                
+                // 2. Reset Ghi chú đặc biệt
+                var gc = document.getElementById('ghiChu');
+                if (gc) gc.value = '';
+                
+                // 3. Reset Lịch chụp
+                document.getElementById('hNgayChup').value = '';
+                document.getElementById('sumDate').textContent = '—';
+                document.querySelectorAll('.cal-day').forEach(b => b.classList.remove('selected'));
+                
+                // 4. Reset Khung giờ
+                document.getElementById('hKhungGio').value = '';
+                document.getElementById('sumTime').textContent = '—';
+                document.querySelectorAll('.time-slot').forEach(b => {
+                    b.classList.remove('selected');
+                    const originalTime = b.dataset.time;
+                    b.innerHTML = originalTime;
+                    b.removeAttribute('disabled');
+                    b.style.opacity = '1';
+                    b.style.pointerEvents = 'auto';
+                    b.style.backgroundColor = '';
+                    b.style.color = '';
+                    b.style.borderColor = '';
+                });
+                document.getElementById('slotNotice').classList.add('d-none');
+            }
+
+            document.querySelectorAll('.booking-pkg-card').forEach(c => c.classList.remove('selected'));
+            card.classList.add('selected');
+            basePrice = parseInt(card.dataset.price);
+            document.getElementById('sumService').textContent = card.querySelector('.pkg-name').textContent;
+            document.getElementById('hMaDichVu').value = card.dataset.id;
+            
+            // Tải động dịch vụ đi kèm
+            var addons = [];
+            try {
+                addons = JSON.parse(card.dataset.addons || '[]');
+            } catch (e) {
+                console.error("Lỗi khi parse addons JSON:", e);
+            }
+            renderAddons(addons);
+
+            // Cập nhật lại slot trống nếu đã chọn ngày
+            var dateStr = document.getElementById('hNgayChup').value;
+            if (dateStr) {
+                checkUnavailableSlots(dateStr);
+            }
+            
+            calcTotal();
+        }
+
+        // Initialize if package is selected via URL query parameter
+        var sel = document.querySelector('.booking-pkg-card.selected');
+        if (sel) selectPackage(sel);
+
+        function renderAddons(addons) {
+            var container = document.getElementById('addonsContainer');
+            if (!container) return;
+            
+            if (!addons || addons.length === 0) {
+                container.innerHTML = '<p class="text-muted small">Gói chụp này không có dịch vụ đi kèm thêm.</p>';
+                return;
+            }
+            
+            var html = '';
+            addons.forEach(addon => {
+                var addonId = `ex_${addon.MaDVBS}`;
+                var formattedPrice = '';
+                if (addon.GiaTien >= 1000000) {
+                    formattedPrice = `+${(addon.GiaTien / 1000000).toFixed(1).replace('.0', '')}M`;
+                } else {
+                    formattedPrice = `+${(addon.GiaTien / 1000).toLocaleString()}K`;
+                }
+                
+                html += `
+                    <div class="col-md-6">
+                        <div class="extra-item d-flex justify-content-between align-items-center" onclick="toggleCheckbox('${addonId}', event)">
+                            <div class="form-check m-0">
+                                <input class="form-check-input extra-cb" type="checkbox" value="${addon.GiaTien}" id="${addonId}" data-name="${addon.TenDVBS}" onchange="calcTotal()" onclick="event.stopPropagation()">
+                                <label class="form-check-label small fw-bold" for="${addonId}" onclick="event.stopPropagation()">${addon.TenDVBS}</label>
+                            </div>
+                            <span class="small text-muted">${formattedPrice}</span>
+                        </div>
+                    </div>
+                `;
+            });
+            container.innerHTML = html;
+        }
+
+        function toggleCheckbox(id, event) {
+            if (event && (event.target.tagName === 'INPUT' || event.target.tagName === 'LABEL')) {
+                return;
+            }
+            var cb = document.getElementById(id);
+            if (cb) {
+                cb.checked = !cb.checked;
+                calcTotal();
+            }
+        }
+
+        function calcTotal() {
+            var extra = 0;
+            document.querySelectorAll('.extra-cb:checked').forEach(cb => { extra += parseInt(cb.value); });
+            totalPrice = basePrice + extra + travelFee;
+            depositPrice = Math.round(totalPrice * 0.3);
+
+            // Ghi giá trị Tổng Tiền Thực Tế để lưu vào Database
+            document.getElementById('hTongTienThucTe').value = totalPrice;
+
+            document.getElementById('sumExtra').textContent = extra.toLocaleString() + ' ₫';
+            
+            var feeDisplay = travelFee > 0 ? travelFee.toLocaleString() + ' ₫' : 'Miễn phí';
+            document.getElementById('sumTravelFee').textContent = feeDisplay;
+            if (travelFee > 0) {
+                document.getElementById('sumTravelFee').className = "fw-bold text-danger";
+            } else {
+                document.getElementById('sumTravelFee').className = "fw-bold text-success";
+            }
+            
+            document.getElementById('sumTotal').textContent = totalPrice.toLocaleString() + ' ₫';
+            
+            // Cập nhật giá trị hiển thị ở Step 2
+            document.getElementById('valPayCoc').textContent = depositPrice.toLocaleString() + ' ₫';
+            document.getElementById('valPayHet').textContent = totalPrice.toLocaleString() + ' ₫';
+            
+            // Cập nhật giá trị ở phần QR/Giao dịch
+            updatePaymentDetails();
+        }
+
+        function upSummary() {
+            var tinh = document.getElementById('tinhThanh');
+            var quan = document.getElementById('quanHuyen');
+            var phuong = document.getElementById('phuongXa');
+            var soNha = document.getElementById('soNha').value.trim();
+            
+            var fullLoc = "Chưa nhập địa chỉ";
+            
+            if (soNha) {
+                var tinhName = tinh.value && tinh.options[tinh.selectedIndex] ? (tinh.options[tinh.selectedIndex].dataset.name || '') : '';
+                var quanName = quan.value && quan.options[quan.selectedIndex] ? (quan.options[quan.selectedIndex].dataset.name || '') : '';
+                var phuongName = phuong.value && phuong.options[phuong.selectedIndex] ? (phuong.options[phuong.selectedIndex].dataset.name || '') : '';
+
+                var cleanSoNha = (typeof cleanStreetFromAddress === 'function')
+                    ? cleanStreetFromAddress(soNha, tinhName, quanName, phuongName)
+                    : soNha;
+
+                var parts = [cleanSoNha, phuongName, quanName, tinhName].filter(Boolean);
+                if (parts.length > 0) {
+                    fullLoc = parts.join(', ');
+                }
+            }
+            
+            document.getElementById('sumLoc').textContent = fullLoc;
+            document.getElementById('hDiaDiemGop').value = fullLoc; // Lưu toàn bộ vào DB
+            
+            if (fullLoc !== "Chưa nhập địa chỉ") {
+                document.getElementById('diaDiem').value = fullLoc; // Lưu ẩn vào ô cũ tránh null required
+            } else {
+                document.getElementById('diaDiem').value = "";
+            }
+            
+            calcTotal();
+        }
+
+        // ==================== STEP TRANSITIONS ====================
+        function goToStep2() {
+            var fMaDichVu = document.getElementById('hMaDichVu').value;
+            var fNgayChup = document.getElementById('hNgayChup').value;
+            var fKhungGio = document.getElementById('hKhungGio').value;
+            var tinh = document.getElementById('tinhThanh').value;
+            var quan = document.getElementById('quanHuyen').value;
+            var phuong = document.getElementById('phuongXa').value;
+            var soNha = document.getElementById('soNha').value.trim();
+            var fSoDienThoai = document.getElementById('soDienThoai').value;
+
+            // Kiểm tra các trường dữ liệu ở Step 1
+            if (!fMaDichVu) { window.showErrorModal("Vui lòng chọn một Gói chụp dịch vụ ở khung bên trái!"); return; }
+            if (!fNgayChup) { window.showErrorModal("Vui lòng chọn Ngày chụp trên lịch (Ngày phải sau hôm nay ít nhất 1 ngày)!"); return; }
+            if (!fKhungGio) { window.showErrorModal("Vui lòng chọn Khung giờ cho buổi chụp!"); return; }
+            if (!soNha) { window.showErrorModal("Vui lòng nhập Địa chỉ chi tiết cho buổi chụp!"); return; }
+            if (!tinh) { window.showErrorModal("Vui lòng chọn Tỉnh/Thành phố hoặc nhập kèm tên thành phố vào ô Địa chỉ chi tiết rồi nhấn xác nhận (✓)!"); return; }
+            if (!isDistanceCalculated) { window.showErrorModal("Vui lòng nhấn nút Xác nhận (dấu tích) ở ô nhập địa chỉ để tính phí di chuyển trước khi tiếp tục!"); return; }
+            if (!fSoDienThoai.trim()) { window.showErrorModal("Vui lòng nhập Số điện thoại liên hệ!"); return; }
+
+            // Chuyển UI
+            document.getElementById('step1Container').style.display = 'none';
+            document.getElementById('step2Container').style.display = 'block';
+
+            // Cập nhật Progress Bar
+            document.getElementById('stepIndicator1').className = 'step-item completed';
+            document.getElementById('stepIndicator2').className = 'step-item active';
+            document.getElementById('progressLine').style.width = '50%';
+
+            currentStep = 2;
+            updatePaymentDetails();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function goToStep1() {
+            document.getElementById('step1Container').style.display = 'block';
+            document.getElementById('step2Container').style.display = 'none';
+
+            // Cập nhật Progress Bar
+            document.getElementById('stepIndicator1').className = 'step-item active';
+            document.getElementById('stepIndicator2').className = 'step-item';
+            document.getElementById('progressLine').style.width = '0%';
+
+            currentStep = 1;
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // ==================== PAYMENT METHODS SELECTION ====================
+        function selectHinhThucThanhToan(type) {
+            document.getElementById('payOptionCoc').classList.remove('active');
+            document.getElementById('payOptionHet').classList.remove('active');
+            
+            document.getElementById('hHinhThucThanhToan').value = type;
+
+            if (type === 'DatCoc') {
+                document.getElementById('payOptionCoc').classList.add('active');
+            } else {
+                document.getElementById('payOptionHet').classList.add('active');
+            }
+            updatePaymentDetails();
+        }
+
+        function selectPhuongThuc(method) {
+            document.getElementById('payMethodQR').classList.remove('active');
+            document.getElementById('payMethodATM').classList.remove('active');
+            document.getElementById('payMethodVisa').classList.remove('active');
+
+            document.getElementById('hPhuongThucThanhToan').value = method;
+
+            if (method === 'Chuyển khoản QR') {
+                document.getElementById('payMethodQR').classList.add('active');
+                document.getElementById('panelQR').style.display = 'block';
+                document.getElementById('panelCreditCard').style.display = 'none';
+            } else if (method === 'Thẻ ATM nội địa') {
+                document.getElementById('payMethodATM').classList.add('active');
+                document.getElementById('panelQR').style.display = 'none';
+                document.getElementById('panelCreditCard').style.display = 'block';
+            } else {
+                document.getElementById('payMethodVisa').classList.add('active');
+                document.getElementById('panelQR').style.display = 'none';
+                document.getElementById('panelCreditCard').style.display = 'block';
+            }
+        }
+
+        function updatePaymentDetails() {
+            var hinhThuc = document.getElementById('hHinhThucThanhToan').value;
+            var amountToPay = (hinhThuc === 'DatCoc') ? depositPrice : totalPrice;
+            
+            // Ghi giá trị vào hidden input gửi đi
+            document.getElementById('hSoTienThanhToan').value = amountToPay;
+
+            // Cập nhật thông tin text hiển thị
+            document.getElementById('sumStep2Amount').textContent = amountToPay.toLocaleString() + ' ₫';
+            
+            var infoText = bookingCodePlaceholder + " " + (hinhThuc === 'DatCoc' ? "COC 30%" : "FULL 100%");
+            document.getElementById('sumStep2Content').textContent = infoText;
+            document.getElementById('sumStep2HinhThuc').textContent = (hinhThuc === 'DatCoc') ? "Đặt cọc trước (30%)" : "Thanh toán toàn bộ (100%)";
+
+            // Cập nhật URL QR động theo chuẩn VietQR API thực tế
+            var addInfoEncoded = encodeURIComponent(infoText);
+            var qrUrl = `https://img.vietqr.io/image/MB-0336486377-compact2.png?amount=${amountToPay}&addInfo=${addInfoEncoded}&accountName=HAMA%20STUDIO`;
+            document.getElementById('imgQR').src = qrUrl;
+        }
+
+        // ==================== SUBMISSION & SIMULATION ====================
+        function confirmPaymentAndSubmit() {
+            // Hiển thị Overlay mô phỏng thanh toán tự động
+            const overlay = document.getElementById('paymentLoadingOverlay');
+            const spinner = document.getElementById('paymentSpinner');
+            const successIcon = document.getElementById('paymentSuccessIcon');
+            const title = document.getElementById('paymentStatusTitle');
+            const desc = document.getElementById('paymentStatusDesc');
+            
+            overlay.classList.add('active');
+            spinner.classList.remove('d-none');
+            successIcon.classList.add('d-none');
+            title.textContent = "Đang đối soát giao dịch";
+            desc.textContent = "Hama Studio đang kết nối cổng ngân hàng để đối soát giao dịch VietQR tự động. Vui lòng không đóng trình duyệt...";
+
+            // Nối Ghi Chú tự động
+            var currentGhiChu = document.getElementById('ghiChu').value;
+            var extraNames = [];
+            document.querySelectorAll('.extra-cb:checked').forEach(cb => { extraNames.push(cb.dataset.name); });
+            var extraStr = extraNames.length > 0 ? "Dịch vụ đi kèm: " + extraNames.join(", ") : "";
+            var generatedNote = [extraStr, travelNote].filter(Boolean).join(" | ");
+            if (generatedNote) {
+                document.getElementById('ghiChu').value = (currentGhiChu ? currentGhiChu + "\n\n" : "") + "[" + generatedNote + "]";
+            }
+
+            // Giả lập tín hiệu chuyển khoản ngân hàng sau 1.5 giây
+            setTimeout(() => {
+                title.textContent = "Đã nhận tín hiệu chuyển khoản";
+                desc.textContent = "Cổng VietQR đã khớp lệnh mã đơn đặt lịch của bạn. Đang tiến hành xác minh số tiền giao dịch...";
+                
+                // Giả lập xác thực thành công sau 3 giây tổng cộng
+                setTimeout(() => {
+                    spinner.classList.add('d-none');
+                    successIcon.classList.remove('d-none');
+                    title.textContent = "Thanh toán thành công!";
+                    
+                    var moneyVal = parseInt(document.getElementById('hSoTienThanhToan').value) || 0;
+                    desc.innerHTML = `<span class="text-success fw-semibold">Hệ thống đã tự động ghi nhận số tiền ${moneyVal.toLocaleString()} ₫</span>.<br>Lịch chụp của bạn đã được xác nhận cọc 30% tự động. Đang chuẩn bị tạo đơn...`;
+                    
+                    // Cập nhật Progress Bar
+                    document.getElementById('stepIndicator2').className = 'step-item completed';
+                    document.getElementById('stepIndicator3').className = 'step-item active';
+                    document.getElementById('progressLine').style.width = '100%';
+
+                    // Submit form sau 1.8 giây hiển thị tích xanh thành công
+                    setTimeout(() => {
+                        document.getElementById('bookingWizardForm').submit();
+                    }, 1800);
+
+                }, 1500);
+
+            }, 1500);
+        }
+
+        // ==================== DISTANCE CALCULATION & SMART ADDRESS AUTO-FILL ====================
+        var STUDIO_ADDRESS = "Đà Nẵng, Việt Nam"; // Mốc xuất phát
+        var allProvinces = [];
+        var provinceCache = {}; // provinceCode -> full province object (depth=3: districts + wards)
+        var autoFillTimer = null;
+        var autoFillRequestId = 0;
+        var lastAutoGeocode = null;
+        var userTouchedDistrictOrWard = false;
+
+        const PROVINCE_ALIASES = {
+            'hcm': 'ho chi minh',
+            'tphcm': 'ho chi minh',
+            'tp hcm': 'ho chi minh',
+            'sai gon': 'ho chi minh',
+            'saigon': 'ho chi minh',
+            'sg': 'ho chi minh',
+            'hn': 'ha noi',
+            'hanoi': 'ha noi',
+            'dn': 'da nang',
+            'danang': 'da nang',
+            'thua thien hue': 'hue',
+            'tt hue': 'hue',
+            'tthue': 'hue',
+            'hue': 'hue',
+            'hp': 'hai phong',
+            'haiphong': 'hai phong',
+            'ct': 'can tho',
+            'cantho': 'can tho',
+            'vung tau': 'ba ria vung tau',
+            'ba ria': 'ba ria vung tau',
+            'brvt': 'ba ria vung tau',
+            'da lat': 'lam dong',
+            'dalat': 'lam dong',
+            'nha trang': 'khanh hoa',
+            'nhatrang': 'khanh hoa',
+            'hoi an': 'quang nam',
+            'hoian': 'quang nam',
+            'quy nhon': 'binh dinh',
+            'quynhon': 'binh dinh',
+            'phan thiet': 'binh thuan',
+            'vinh': 'nghe an',
+            'ha long': 'quang ninh',
+            'phu quoc': 'kien giang',
+            'buon ma thuot': 'dak lak',
+            'pleiku': 'gia lai',
+            'bien hoa': 'dong nai',
+            'thu dau mot': 'binh duong'
+        };
+
+        function normalizeText(str) {
+            if (!str) return '';
+            return str
+                .toLowerCase()
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .replace(/đ/g, 'd')
+                .replace(/['’`.,\-–—()]/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim();
+        }
+
+        function stripAdminPrefix(normStr, level) {
+            if (!normStr) return '';
+            var s = normStr;
+            if (level === 'province') {
+                s = s.replace(/^(thanh pho|tp|tinh)\s+/, '');
+            } else if (level === 'district') {
+                s = s.replace(/^(thanh pho|tp|thi xa|tx|quan|q|huyen|h)\s+/, '');
+                s = s.replace(/^q(\d+)$/, '$1');
+            } else if (level === 'ward') {
+                s = s.replace(/^(phuong|p|xa|x|thi tran|tt)\s+/, '');
+                s = s.replace(/^p(\d+)$/, '$1');
+            }
+            if (/^0+\d+$/.test(s)) {
+                s = String(parseInt(s, 10));
+            }
+            return s.trim();
+        }
+
+        function matchProvince(rawText) {
+            if (!rawText || allProvinces.length === 0) return null;
+            var norm = normalizeText(rawText);
+            if (!norm || norm === 'viet nam' || norm === 'vietnam' || norm === 'vn') return null;
+
+            var stripped = stripAdminPrefix(norm, 'province');
+            var aliased = PROVINCE_ALIASES[norm] || PROVINCE_ALIASES[stripped] || stripped;
+
+            // 1. Exact match on stripped name
+            for (var i = 0; i < allProvinces.length; i++) {
+                var pCore = stripAdminPrefix(normalizeText(allProvinces[i].name), 'province');
+                if (pCore === aliased || pCore === stripped || normalizeText(allProvinces[i].name) === norm) {
+                    return allProvinces[i];
+                }
+            }
+            return null;
+        }
+
+        function matchAdminList(candidates, list, level) {
+            if (!candidates || !list || list.length === 0) return null;
+            var cleanCands = candidates
+                .filter(Boolean)
+                .map(c => ({ raw: c, norm: normalizeText(c), core: stripAdminPrefix(normalizeText(c), level) }))
+                .filter(c => c.core.length > 0);
+
+            // 1. Exact match on core name
+            for (var c of cleanCands) {
+                for (var item of list) {
+                    var itemNorm = normalizeText(item.name);
+                    var itemCore = stripAdminPrefix(itemNorm, level);
+                    if (itemCore === c.core || itemNorm === c.norm) {
+                        return item;
+                    }
+                }
+            }
+
+            // 2. Partial match (avoid numeric false positives like "1" in "10")
+            for (var c of cleanCands) {
+                if (/^\d+$/.test(c.core) || c.core.length < 3) continue;
+                for (var item of list) {
+                    var itemCore = stripAdminPrefix(normalizeText(item.name), level);
+                    if (/^\d+$/.test(itemCore) || itemCore.length < 3) continue;
+                    if (itemCore.includes(c.core) || c.core.includes(itemCore)) {
+                        return item;
+                    }
+                }
+            }
+            return null;
+        }
+
+        // Phân tích chuỗi người dùng nhập để phát hiện Tỉnh/Thành phố (kể cả khi chỉ nhập "100 Trần Phú, Hà Tĩnh")
+        function parseAddressFromInput(rawText) {
+            var result = {
+                raw: (rawText || '').trim(),
+                segments: [],
+                detectedProvince: null,
+                provinceSegmentIndex: -1,
+                trailingNoCommaProvinceText: ''
+            };
+            if (!result.raw) return result;
+
+            var segments = result.raw.split(',').map(s => s.trim()).filter(Boolean);
+            // Bỏ "Việt Nam" ở cuối nếu có
+            while (segments.length > 1) {
+                var lastNorm = normalizeText(segments[segments.length - 1]);
+                if (lastNorm === 'viet nam' || lastNorm === 'vietnam' || lastNorm === 'vn') {
+                    segments.pop();
+                } else {
+                    break;
+                }
+            }
+            result.segments = segments;
+
+            // 1. Kiểm tra các phần phân tách bởi dấu phẩy (ưu tiên từ phải sang trái)
+            if (segments.length >= 2) {
+                for (var i = segments.length - 1; i >= 1; i--) {
+                    var segNorm = normalizeText(segments[i]);
+                    // Tránh nhận nhầm tên đường có chứa tên tỉnh (vd: "Đường Hà Nội")
+                    if (/^(duong|pho|ngo|hem|kiet|so)\s+/.test(segNorm)) continue;
+                    var matched = matchProvince(segments[i]);
+                    if (matched) {
+                        result.detectedProvince = matched;
+                        result.provinceSegmentIndex = i;
+                        return result;
+                    }
+                }
+            }
+
+            // 2. Nếu người dùng không gõ dấu phẩy (vd: "100 Trần Phú Hà Tĩnh"), kiểm tra hậu tố cuối chuỗi
+            if (segments.length === 1 && allProvinces.length > 0) {
+                var fullNorm = normalizeText(segments[0]);
+                var forbiddenPreceding = new Set(['duong', 'pho', 'ngo', 'hem', 'kiet', 'so', 'to', 'ap', 'khu', 'cau', 'cong', 'vien']);
+
+                // Xây dựng danh sách tên tỉnh/thành phố cần kiểm tra (sắp xếp dài -> ngắn)
+                var provincePatterns = [];
+                allProvinces.forEach(p => {
+                    var core = stripAdminPrefix(normalizeText(p.name), 'province');
+                    if (core.length >= 4) provincePatterns.push({ text: core, province: p });
+                    var fullP = normalizeText(p.name);
+                    if (fullP !== core) provincePatterns.push({ text: fullP, province: p });
+                });
+                Object.keys(PROVINCE_ALIASES).forEach(alias => {
+                    if (alias.length >= 4) {
+                        var p = matchProvince(alias);
+                        if (p) provincePatterns.push({ text: alias, province: p });
+                    }
+                });
+                provincePatterns.sort((a, b) => b.text.length - a.text.length);
+
+                for (var pat of provincePatterns) {
+                    if (fullNorm.endsWith(' ' + pat.text) && fullNorm.length > pat.text.length + 2) {
+                        var prefixPart = fullNorm.slice(0, fullNorm.length - pat.text.length).trim();
+                        var prefixWords = prefixPart.split(' ');
+                        var lastWordBefore = prefixWords[prefixWords.length - 1];
+                        if (!forbiddenPreceding.has(lastWordBefore)) {
+                            result.detectedProvince = pat.province;
+                            result.trailingNoCommaProvinceText = pat.text;
+                            return result;
+                        }
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        // Loại bỏ phần Tỉnh/Quận/Phường đã khớp ở cuối ô Địa chỉ chi tiết để tránh lặp địa chỉ
+        function cleanStreetFromAddress(rawAddress, tinhName, quanName, phuongName) {
+            if (!rawAddress) return '';
+            var trimmed = rawAddress.trim();
+            var parts = trimmed.split(',').map(s => s.trim()).filter(Boolean);
+
+            var tinhCore = stripAdminPrefix(normalizeText(tinhName), 'province');
+            var quanCore = stripAdminPrefix(normalizeText(quanName), 'district');
+            var phuongCore = stripAdminPrefix(normalizeText(phuongName), 'ward');
+
+            function isAdminPart(seg) {
+                var norm = normalizeText(seg);
+                if (!norm) return true;
+                if (norm === 'viet nam' || norm === 'vietnam' || norm === 'vn') return true;
+                if (/^(duong|pho|ngo|hem|kiet|so)\s+/.test(norm)) return false;
+
+                var pCore = stripAdminPrefix(norm, 'province');
+                var pAliased = PROVINCE_ALIASES[norm] || PROVINCE_ALIASES[pCore] || pCore;
+                if (tinhCore && (pCore === tinhCore || pAliased === tinhCore)) return true;
+
+                var dCore = stripAdminPrefix(norm, 'district');
+                if (quanCore && (dCore === quanCore || norm === normalizeText(quanName))) return true;
+
+                var wCore = stripAdminPrefix(norm, 'ward');
+                if (phuongCore && (wCore === phuongCore || norm === normalizeText(phuongName))) return true;
+
+                return false;
+            }
+
+            if (parts.length >= 2) {
+                while (parts.length > 1 && isAdminPart(parts[parts.length - 1])) {
+                    parts.pop();
+                }
+                return parts.join(', ');
+            }
+
+            // Xử lý trường hợp không dấu phẩy (vd: "100 Trần Phú Hà Tĩnh" -> "100 Trần Phú")
+            var parsed = parseAddressFromInput(trimmed);
+            if (parsed.trailingNoCommaProvinceText) {
+                var words = trimmed.split(/\s+/);
+                var suffixWordCount = parsed.trailingNoCommaProvinceText.split(' ').length;
+                if (words.length > suffixWordCount) {
+                    return words.slice(0, words.length - suffixWordCount).join(' ').replace(/[,\s]+$/, '');
+                }
+            }
+
+            return trimmed;
+        }
+
+        // Fetch danh sách tỉnh thành
+        var provincesReadyPromise = fetch('https://provinces.open-api.vn/api/?depth=1')
+            .then(res => res.json())
+            .then(data => {
+                allProvinces = data || [];
+                let html = '<option value="">-- Tỉnh/Thành phố --</option>';
+                allProvinces.forEach(t => { html += `<option value="${t.code}" data-name="${t.name}">${t.name}</option>`; });
+                document.getElementById('tinhThanh').innerHTML = html;
+                return allProvinces;
+            })
+            .catch(err => {
+                console.error('Lỗi tải danh sách tỉnh thành:', err);
+                return [];
+            });
+
+        async function getProvinceWithDepth3(provinceCode) {
+            if (!provinceCode) return null;
+            if (provinceCache[provinceCode]) return provinceCache[provinceCode];
+            const res = await fetch(`https://provinces.open-api.vn/api/p/${provinceCode}?depth=3`);
+            const data = await res.json();
+            provinceCache[provinceCode] = data;
+            return data;
+        }
+
+        function onProvinceManualChange() {
+            lastAutoGeocode = null;
+            userTouchedDistrictOrWard = false;
+            hideAutoHint();
+            loadDistricts(false);
+        }
+
+        function onDistrictManualChange() {
+            lastAutoGeocode = null;
+            userTouchedDistrictOrWard = true;
+            hideAutoHint();
+            loadWards(false);
+        }
+
+        function onWardManualChange() {
+            lastAutoGeocode = null;
+            userTouchedDistrictOrWard = true;
+            hideAutoHint();
+            resetDistance();
+        }
+
+        async function loadDistricts(skipReset) {
+            var provinceCode = document.getElementById('tinhThanh').value;
+            var quanHuyen = document.getElementById('quanHuyen');
+            var phuongXa = document.getElementById('phuongXa');
+            
+            if (!skipReset) resetDistance();
+            phuongXa.innerHTML = '<option value="">-- Phường/Xã --</option>';
+            phuongXa.disabled = true;
+            
+            if (!provinceCode) {
+                quanHuyen.innerHTML = '<option value="">-- Quận/Huyện --</option>';
+                quanHuyen.disabled = true;
+                return null;
+            }
+            
+            try {
+                var data = await getProvinceWithDepth3(provinceCode);
+                let html = '<option value="">-- Quận/Huyện --</option>';
+                (data.districts || []).forEach(d => { html += `<option value="${d.code}" data-name="${d.name}">${d.name}</option>`; });
+                quanHuyen.innerHTML = html;
+                quanHuyen.disabled = false;
+                return data;
+            } catch (err) {
+                console.error('Lỗi tải quận/huyện:', err);
+                return null;
+            }
+        }
+
+        async function loadWards(skipReset) {
+            var provinceCode = document.getElementById('tinhThanh').value;
+            var districtCode = document.getElementById('quanHuyen').value;
+            var phuongXa = document.getElementById('phuongXa');
+            
+            if (!skipReset) resetDistance();
+            
+            if (!districtCode) {
+                phuongXa.innerHTML = '<option value="">-- Phường/Xã --</option>';
+                phuongXa.disabled = true;
+                return [];
+            }
+
+            try {
+                var wards = [];
+                if (provinceCode && provinceCache[provinceCode]) {
+                    var dist = (provinceCache[provinceCode].districts || []).find(d => String(d.code) === String(districtCode));
+                    if (dist && dist.wards) {
+                        wards = dist.wards;
+                    }
+                }
+                if (wards.length === 0) {
+                    const res = await fetch(`https://provinces.open-api.vn/api/d/${districtCode}?depth=2`);
+                    const data = await res.json();
+                    wards = data.wards || [];
+                }
+                let html = '<option value="">-- Phường/Xã --</option>';
+                wards.forEach(w => { html += `<option value="${w.code}" data-name="${w.name}">${w.name}</option>`; });
+                phuongXa.innerHTML = html;
+                phuongXa.disabled = false;
+                return wards;
+            } catch (err) {
+                console.error('Lỗi tải phường/xã:', err);
+                return [];
+            }
+        }
+
+        function showAutoHint(html, isMuted) {
+            var hint = document.getElementById('addressAutoHint');
+            if (!hint) return;
+            hint.innerHTML = html;
+            hint.className = isMuted ? 'small text-muted mt-1' : 'small text-success mt-1';
+            hint.style.display = 'block';
+        }
+
+        function hideAutoHint() {
+            var hint = document.getElementById('addressAutoHint');
+            if (hint) hint.style.display = 'none';
+        }
+
+        function onAddressKeyDown(event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                calculateDistance();
+            }
+        }
+
+        function onAddressInput() {
+            resetDistance();
+            lastAutoGeocode = null;
+            userTouchedDistrictOrWard = false;
+
+            if (autoFillTimer) clearTimeout(autoFillTimer);
+            var rawVal = document.getElementById('soNha').value.trim();
+
+            if (!rawVal) {
+                hideAutoHint();
+                return;
+            }
+
+            var parsed = parseAddressFromInput(rawVal);
+            // Tự động nhận diện & điền combobox ngay khi người dùng nhập có kèm Tỉnh/Thành phố
+            if (parsed.detectedProvince) {
+                autoFillTimer = setTimeout(() => {
+                    autoFillComboboxesFromInput(rawVal);
+                }, 800);
+            } else {
+                hideAutoHint();
+            }
+        }
+
+        var isDistanceCalculated = false;
+
+        function resetDistance() {
+            travelFee = 0;
+            travelDistance = 0;
+            travelNote = "";
+            isDistanceCalculated = false;
+            document.getElementById('distanceResult').style.display = 'none';
+            document.getElementById('sumDistance').textContent = "0 km";
+            upSummary();
+        }
+
+        // Tọa độ mốc xuất phát: Hama Studio Đà Nẵng (123 Ngô Quyền, Đà Nẵng)
+        const STUDIO_COORDS = { lat: 16.09498, lon: 108.24488 };
+
+        // Chọn ứng viên ArcGIS tốt nhất (tránh nhầm lẫn sau sáp nhập tỉnh như Bà Rịa - HCM)
+        function pickBestArcGisCandidate(candidates, preferredProvince) {
+            if (!candidates || candidates.length === 0) return null;
+            if (!preferredProvince || candidates.length === 1) return candidates[0];
+
+            var prefCore = stripAdminPrefix(normalizeText(preferredProvince.name), 'province');
+            var topScore = candidates[0].score || 0;
+            var nearTop = candidates.filter(c => (c.score || 0) >= topScore - 5);
+
+            var scored = nearTop.map(c => {
+                var attr = c.attributes || {};
+                var bonus = 0;
+                var regProv = matchProvince(attr.Region);
+                if (regProv && String(regProv.code) === String(preferredProvince.code)) bonus += 10;
+
+                var cityNorm = normalizeText(attr.City);
+                var cityProv = matchProvince(attr.City);
+                if (cityNorm && (cityNorm === prefCore || stripAdminPrefix(cityNorm, 'province') === prefCore)) {
+                    bonus += 5;
+                } else if (cityProv && String(cityProv.code) !== String(preferredProvince.code)) {
+                    // Phạt nhẹ nếu City là tên của một tỉnh khác (vd: Bà Rịa khi user tìm TP HCM)
+                    bonus -= 8;
+                }
+                return { candidate: c, total: (c.score || 0) + bonus };
+            });
+
+            scored.sort((a, b) => b.total - a.total);
+            return scored[0].candidate;
+        }
+
+        async function geocodeWithArcGis(queries, preferredProvince) {
+            for (let query of queries) {
+                try {
+                    const url = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&singleLine=${encodeURIComponent(query)}&countryCode=VNM&outFields=Match_addr,StAddr,Nbrhd,District,City,Subregion,Region&maxLocations=5`;
+                    const res = await fetch(url);
+                    const data = await res.json();
+                    
+                    if (data && data.candidates && data.candidates.length > 0) {
+                        const best = pickBestArcGisCandidate(data.candidates, preferredProvince);
+                        return {
+                            lat: best.location.y,
+                            lon: best.location.x,
+                            matchedText: query,
+                            address: best.address || '',
+                            attributes: best.attributes || {}
+                        };
+                    }
+                } catch (e) {
+                    console.error("Lỗi định vị ArcGIS với truy vấn: " + query, e);
+                }
+            }
+            return null;
+        }
+
+        async function reverseGeocodeNominatim(lat, lon) {
+            var controller = new AbortController();
+            var timeoutId = setTimeout(() => controller.abort(), 3500);
+            try {
+                const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&accept-language=vi&addressdetails=1`;
+                const res = await fetch(url, { signal: controller.signal });
+                if (!res.ok) return null;
+                return await res.json();
+            } catch (e) {
+                return null;
+            } finally {
+                clearTimeout(timeoutId);
+            }
+        }
+
+        // Tự động chọn Tỉnh/Thành phố, Quận/Huyện, Phường/Xã lên 3 combobox từ kết quả định vị
+        async function applyResolvedLocationToComboboxes(parsedInput, geoResult, nomResult) {
+            await provincesReadyPromise;
+
+            var attr = (geoResult && geoResult.attributes) ? geoResult.attributes : {};
+            var nomAddr = (nomResult && nomResult.address) ? nomResult.address : {};
+
+            // 1. Xác định Tỉnh/Thành phố
+            var province = parsedInput.detectedProvince;
+            if (!province) {
+                var provCandidates = [
+                    attr.Region,
+                    nomAddr.state,
+                    nomAddr.province,
+                    nomAddr.city,
+                    attr.Subregion,
+                    attr.City
+                ];
+                for (var pc of provCandidates) {
+                    province = matchProvince(pc);
+                    if (province) break;
+                }
+            }
+
+            if (!province) return { province: null, district: null, wardName: '' };
+
+            var tinhEl = document.getElementById('tinhThanh');
+            var quanEl = document.getElementById('quanHuyen');
+            var phuongEl = document.getElementById('phuongXa');
+
+            tinhEl.value = String(province.code);
+            var provinceData = await loadDistricts(true);
+            var districts = (provinceData && provinceData.districts) ? provinceData.districts : [];
+
+            // Các phần người dùng gõ ngoài tên tỉnh (có thể chứa tên quận/phường)
+            var userMiddleSegments = [];
+            if (parsedInput.segments.length >= 2) {
+                var endIdx = parsedInput.provinceSegmentIndex > 0 ? parsedInput.provinceSegmentIndex : parsedInput.segments.length;
+                for (var i = endIdx - 1; i >= 1; i--) {
+                    userMiddleSegments.push(parsedInput.segments[i]);
+                }
+            }
+
+            // 2. Xác định Quận/Huyện
+            var districtCandidates = [
+                ...userMiddleSegments,
+                attr.Subregion,
+                attr.District,
+                nomAddr.city_district,
+                nomAddr.county,
+                nomAddr.district,
+                attr.City,
+                nomAddr.town,
+                nomAddr.city
+            ];
+
+            // Nếu người dùng gõ bí danh thành phố thuộc tỉnh (vd: "Nha Trang", "Đà Lạt", "Hội An", "Vinh")
+            if (parsedInput.provinceSegmentIndex > 0) {
+                districtCandidates.unshift(parsedInput.segments[parsedInput.provinceSegmentIndex]);
+            } else if (parsedInput.trailingNoCommaProvinceText) {
+                districtCandidates.unshift(parsedInput.trailingNoCommaProvinceText);
+            }
+
+            var matchedDistrict = matchAdminList(districtCandidates, districts, 'district');
+            var matchedWard = null;
+
+            // 3. Nếu không tìm thấy Quận/Huyện trực tiếp (do ArcGIS/OSM trả về tên Phường trực thuộc Tỉnh),
+            //    tìm ngược Quận/Huyện từ danh sách toàn bộ Phường/Xã (depth=3) của Tỉnh đó!
+            var wardCandidates = [
+                ...userMiddleSegments,
+                attr.Nbrhd,
+                nomAddr.quarter,
+                nomAddr.suburb,
+                nomAddr.village,
+                nomAddr.hamlet,
+                attr.District,
+                attr.City,
+                nomAddr.neighbourhood
+            ];
+
+            if (!matchedDistrict && districts.length > 0) {
+                for (var d of districts) {
+                    var foundW = matchAdminList(wardCandidates, d.wards || [], 'ward');
+                    if (foundW) {
+                        matchedDistrict = d;
+                        matchedWard = foundW;
+                        break;
+                    }
+                }
+            }
+
+            // 4. Fallback cuối cho Quận/Huyện: chọn thành phố tỉnh lỵ trùng tên tỉnh (vd: "Thành phố Hà Tĩnh" trong "Tỉnh Hà Tĩnh")
+            if (!matchedDistrict && districts.length > 0) {
+                var provCore = stripAdminPrefix(normalizeText(province.name), 'province');
+                matchedDistrict = districts.find(d => stripAdminPrefix(normalizeText(d.name), 'district') === provCore) || null;
+            }
+
+            var selectedWardName = '';
+            var provCore3 = stripAdminPrefix(normalizeText(province.name), 'province');
+
+            function pickDynamicWardLabel(distCoreCheck) {
+                var fallbackWardCandidates = [
+                    nomAddr.suburb,
+                    nomAddr.quarter,
+                    nomAddr.village,
+                    nomAddr.hamlet,
+                    attr.Nbrhd,
+                    attr.City
+                ].filter(Boolean);
+
+                for (var fw of fallbackWardCandidates) {
+                    var fwNorm = normalizeText(fw);
+                    var fwCore = stripAdminPrefix(fwNorm, 'ward');
+                    var hasExplicitWardPrefix = /^(phuong|xa|thi tran)\s+/.test(fwNorm);
+                    if (hasExplicitWardPrefix || (fwCore && fwCore !== provCore3 && fwCore !== distCoreCheck)) {
+                        return fw;
+                    }
+                }
+                return '';
+            }
+
+            if (matchedDistrict) {
+                quanEl.value = String(matchedDistrict.code);
+                var wards = await loadWards(true);
+                var distCore = stripAdminPrefix(normalizeText(matchedDistrict.name), 'district');
+
+                // 5. Xác định Phường/Xã
+                if (!matchedWard) {
+                    var filteredWardCands = wardCandidates.filter(c => {
+                        if (!c) return false;
+                        var n = normalizeText(c);
+                        var wCore = stripAdminPrefix(n, 'ward');
+                        // Giữ lại nếu có tiền tố rõ ràng "Phường/Xã/Thị trấn" (vd: "Phường Thuận Hoá" trong "Quận Thuận Hóa")
+                        if (/^(phuong|xa|thi tran)\s+/.test(n)) return true;
+                        return wCore !== provCore3 && wCore !== distCore;
+                    });
+                    matchedWard = matchAdminList(filteredWardCands, wards, 'ward');
+                }
+
+                if (matchedWard) {
+                    phuongEl.value = String(matchedWard.code);
+                    selectedWardName = matchedWard.name;
+                } else {
+                    // Nếu địa danh là tên Phường/Xã mới sáp nhập (vd: Phường Thành Sen, Phường Thuận Hoá) chưa có trong API cũ,
+                    // thêm trực tiếp vào combobox Phường/Xã để tự động điền chuẩn xác
+                    var dynamicWardLabel = pickDynamicWardLabel(distCore);
+                    if (dynamicWardLabel) {
+                        var opt = document.createElement('option');
+                        opt.value = 'auto_ward';
+                        opt.dataset.name = dynamicWardLabel;
+                        opt.textContent = dynamicWardLabel;
+                        phuongEl.appendChild(opt);
+                        phuongEl.value = 'auto_ward';
+                        selectedWardName = dynamicWardLabel;
+                    }
+                }
+            } else {
+                // Địa chỉ hành chính 2 cấp (không còn cấp Quận/Huyện trên bản đồ, vd: Phường Sài Gòn, TP. Hồ Chí Minh)
+                var twoTierWard = pickDynamicWardLabel('');
+                if (twoTierWard) {
+                    phuongEl.innerHTML = '<option value="">-- Phường/Xã --</option>';
+                    var opt2 = document.createElement('option');
+                    opt2.value = 'auto_ward';
+                    opt2.dataset.name = twoTierWard;
+                    opt2.textContent = twoTierWard;
+                    phuongEl.appendChild(opt2);
+                    phuongEl.value = 'auto_ward';
+                    phuongEl.disabled = false;
+                    selectedWardName = twoTierWard;
+                }
+            }
+
+            upSummary();
+            return {
+                province: province,
+                district: matchedDistrict,
+                wardName: selectedWardName
+            };
+        }
+
+        // Chạy ngầm khi người dùng ngừng gõ ở ô Địa chỉ chi tiết (chỉ điền combobox, không xóa/nhảy con trỏ ô text)
+        async function autoFillComboboxesFromInput(rawVal) {
+            var reqId = ++autoFillRequestId;
+            await provincesReadyPromise;
+
+            var parsed = parseAddressFromInput(rawVal);
+            if (!parsed.detectedProvince) return;
+
+            showAutoHint('<span class="spinner-border spinner-border-sm me-1" style="width:0.75rem;height:0.75rem;"></span> Đang tự động nhận diện khu vực từ địa chỉ...', true);
+
+            try {
+                var queries = [
+                    `${rawVal}, Việt Nam`,
+                    `${cleanStreetFromAddress(rawVal, parsed.detectedProvince.name, '', '')}, ${parsed.detectedProvince.name}, Việt Nam`
+                ];
+                var geo = await geocodeWithArcGis(queries, parsed.detectedProvince);
+                if (reqId !== autoFillRequestId) return; // Có lần nhập mới hơn
+
+                if (!geo) {
+                    // Ít nhất vẫn tự động chọn Tỉnh/Thành phố người dùng đã nhập
+                    var tinhEl = document.getElementById('tinhThanh');
+                    tinhEl.value = String(parsed.detectedProvince.code);
+                    await loadDistricts(true);
+                    upSummary();
+                    hideAutoHint();
+                    return;
+                }
+
+                var nom = await reverseGeocodeNominatim(geo.lat, geo.lon);
+                if (reqId !== autoFillRequestId) return;
+
+                var applied = await applyResolvedLocationToComboboxes(parsed, geo, nom);
+                if (reqId !== autoFillRequestId) return;
+
+                var tinhEl2 = document.getElementById('tinhThanh');
+                var quanEl2 = document.getElementById('quanHuyen');
+                var phuongEl2 = document.getElementById('phuongXa');
+
+                lastAutoGeocode = {
+                    rawText: rawVal,
+                    lat: geo.lat,
+                    lon: geo.lon,
+                    provinceCode: tinhEl2.value,
+                    districtCode: quanEl2.value,
+                    wardValue: phuongEl2.value,
+                    tinhName: applied.province ? applied.province.name : '',
+                    quanName: applied.district ? applied.district.name : '',
+                    wardName: applied.wardName || ''
+                };
+
+                var summaryArea = [applied.wardName, applied.district ? applied.district.name : '', applied.province ? applied.province.name : ''].filter(Boolean).join(', ');
+                if (summaryArea) {
+                    showAutoHint(`<i class="bi bi-check2-circle me-1"></i> Đã tự động điền khu vực: <strong>${summaryArea}</strong>. Nhấn nút xác nhận (✓) để định vị & tính phí.`, false);
+                } else {
+                    hideAutoHint();
+                }
+            } catch (e) {
+                console.error('Lỗi tự động điền khu vực:', e);
+                hideAutoHint();
+            }
+        }
+
+        // Hàm định vị địa chỉ chuẩn xác (Sử dụng ArcGIS cho độ chính xác số nhà tại VN)
+        async function geocodeExactAddress(soNha, phuongName, quanName, tinhName, preferredProvince) {
+            const queries = [];
+            if (soNha && phuongName && quanName && tinhName) {
+                queries.push(`${soNha}, ${phuongName}, ${quanName}, ${tinhName}, Việt Nam`);
+                queries.push(`${soNha}, ${quanName}, ${tinhName}, Việt Nam`);
+                queries.push(`${phuongName}, ${quanName}, ${tinhName}, Việt Nam`);
+            } else if (soNha && quanName && tinhName) {
+                queries.push(`${soNha}, ${quanName}, ${tinhName}, Việt Nam`);
+            } else if (soNha && tinhName) {
+                queries.push(`${soNha}, ${tinhName}, Việt Nam`);
+            } else if (soNha) {
+                queries.push(`${soNha}, Việt Nam`);
+            }
+
+            var geo = await geocodeWithArcGis(queries, preferredProvince);
+            if (geo) return geo;
+
+            throw new Error("Không thể định vị được địa chỉ này trên bản đồ. Vui lòng kiểm tra lại tên đường/thành phố hoặc kết nối mạng!");
+        }
+
+        var map = null;
+        var marker = null;
+
+        function initOrUpdateMap(lat, lon) {
+            var mapContainer = document.getElementById('mapPicker');
+            mapContainer.style.display = 'block';
+            
+            if (!map) {
+                map = L.map('mapPicker').setView([lat, lon], 16);
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    maxZoom: 19,
+                    attribution: '© OpenStreetMap'
+                }).addTo(map);
+                
+                marker = L.marker([lat, lon], { draggable: true }).addTo(map);
+                marker.bindPopup("<b>Vị trí chụp</b><br>Kéo thả ghim để định vị chính xác!").openPopup();
+                
+                marker.on('dragend', async function(e) {
+                    var newPos = marker.getLatLng();
+                    await calculateOsrmRoute(newPos.lat, newPos.lng);
+                });
+            } else {
+                map.setView([lat, lon], 16);
+                marker.setLatLng([lat, lon]);
+                marker.bindPopup("<b>Vị trí chụp</b><br>Kéo thả ghim để định vị chính xác!").openPopup();
+            }
+            
+            // Fix map display issue when container was hidden
+            setTimeout(() => { map.invalidateSize(); }, 300);
+        }
+
+        async function calculateOsrmRoute(destLat, destLon) {
+            var btn = document.getElementById('btnConfirmAddress');
+            var resDiv = document.getElementById('distanceResult');
+            
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>';
+            btn.disabled = true;
+            
+            try {
+                var osrmUrl = `https://router.project-osrm.org/route/v1/driving/${STUDIO_COORDS.lon},${STUDIO_COORDS.lat};${destLon},${destLat}?overview=false`;
+                
+                var routeRes = await fetch(osrmUrl);
+                var routeData = await routeRes.json();
+                
+                btn.innerHTML = '<i class="bi bi-check-lg fs-5"></i>';
+                btn.disabled = false;
+                resDiv.style.display = 'block';
+
+                if (routeData && routeData.routes && routeData.routes.length > 0) {
+                    var distanceMeters = routeData.routes[0].distance;
+                    var distanceKm = Math.round(distanceMeters / 1000);
+                    
+                    travelDistance = distanceKm;
+                    
+                    if (distanceKm <= 10) {
+                        travelFee = 0;
+                        travelNote = `Phí di chuyển: Miễn phí (${distanceKm} km)`;
+                        resDiv.innerHTML = `<span class="text-success fw-bold"><i class="bi bi-check-circle-fill"></i> Khoảng cách (Ô tô): ${distanceKm} km - Miễn phí di chuyển</span>`;
+                    } else {
+                        var extraKm = distanceKm - 10;
+                        travelFee = extraKm * 10000;
+                        travelNote = `Phí di chuyển: ${travelFee.toLocaleString()}đ (${distanceKm} km)`;
+                        resDiv.innerHTML = `<span class="text-warning text-dark fw-bold"><i class="bi bi-info-circle-fill"></i> Khoảng cách (Ô tô): ${distanceKm} km - Phí di chuyển: ${travelFee.toLocaleString()} ₫</span>`;
+                    }
+                    
+                    isDistanceCalculated = true;
+                    document.getElementById('sumDistance').textContent = distanceKm + " km";
+                    upSummary();
+                } else {
+                    throw new Error("Không thể tìm kiếm tuyến đường dành cho Ô tô từ bản đồ OSRM.");
+                }
+            } catch (err) {
+                console.error("Lỗi khi tính khoảng cách: ", err);
+                btn.innerHTML = '<i class="bi bi-check-lg fs-5"></i>';
+                btn.disabled = false;
+                resDiv.style.display = 'block';
+                
+                travelFee = 0;
+                isDistanceCalculated = false;
+                resDiv.innerHTML = `<span class="text-danger"><i class="bi bi-exclamation-triangle-fill"></i> Không thể đo khoảng cách. Hãy thử kiểm tra lại kết nối mạng!</span>`;
+                upSummary();
+            }
+        }
+
+        async function calculateDistance() {
+            var btn = document.getElementById('btnConfirmAddress');
+            var resDiv = document.getElementById('distanceResult');
+
+            if (autoFillTimer) {
+                clearTimeout(autoFillTimer);
+                autoFillTimer = null;
+            }
+            autoFillRequestId++; // Hủy mọi tác vụ auto-fill chạy ngầm trước đó
+            
+            try {
+                await provincesReadyPromise;
+
+                var tinh = document.getElementById('tinhThanh');
+                var quan = document.getElementById('quanHuyen');
+                var phuong = document.getElementById('phuongXa');
+                var soNhaInput = document.getElementById('soNha');
+                var soNha = soNhaInput.value.trim();
+                
+                if (!soNha) {
+                    window.showErrorModal("Vui lòng nhập Địa chỉ chi tiết (ví dụ: 100 Trần Phú, Hà Tĩnh) trước khi xác nhận!");
+                    return;
+                }
+
+                btn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>';
+                btn.disabled = true;
+
+                var parsed = parseAddressFromInput(soNha);
+                var dest = null;
+
+                // Nếu vừa mới auto-fill thành công đúng địa chỉ này và người dùng không đổi combobox thủ công
+                if (lastAutoGeocode &&
+                    lastAutoGeocode.rawText === soNha &&
+                    tinh.value === lastAutoGeocode.provinceCode &&
+                    quan.value === lastAutoGeocode.districtCode &&
+                    phuong.value === lastAutoGeocode.wardValue) {
+
+                    dest = { lat: lastAutoGeocode.lat, lon: lastAutoGeocode.lon };
+                    var cleaned = cleanStreetFromAddress(soNha, lastAutoGeocode.tinhName, lastAutoGeocode.quanName, lastAutoGeocode.wardName);
+                    if (cleaned) soNhaInput.value = cleaned;
+                    hideAutoHint();
+                } else {
+                    // Xác định xem có cần tự động điền 3 combobox ở trên không:
+                    // 1) Người dùng nhập tên Tỉnh/Thành phố KHÁC với combobox hiện tại (vd: combobox đang ở Huế nhưng nhập "100 Trần Phú, Hà Tĩnh")
+                    // 2) Hoặc chưa chọn đủ 3 combobox
+                    var hasDifferentProvinceInText = parsed.detectedProvince && String(parsed.detectedProvince.code) !== String(tinh.value);
+                    var hasMissingCombobox = !tinh.value || !quan.value || !phuong.value;
+                    var shouldAutoFill = hasDifferentProvinceInText || hasMissingCombobox || (parsed.detectedProvince && !userTouchedDistrictOrWard);
+
+                    if (shouldAutoFill) {
+                        var queries = [];
+                        var preferredProv = parsed.detectedProvince;
+
+                        if (parsed.detectedProvince) {
+                            queries.push(`${soNha}, Việt Nam`);
+                            var streetOnly = cleanStreetFromAddress(soNha, parsed.detectedProvince.name, '', '');
+                            if (streetOnly && streetOnly !== soNha) {
+                                queries.push(`${streetOnly}, ${parsed.detectedProvince.name}, Việt Nam`);
+                            }
+                        } else if (tinh.value) {
+                            var selTinhName = tinh.options[tinh.selectedIndex].dataset.name;
+                            var selQuanName = quan.value ? quan.options[quan.selectedIndex].dataset.name : '';
+                            preferredProv = allProvinces.find(p => String(p.code) === String(tinh.value)) || null;
+                            if (selQuanName) {
+                                queries.push(`${soNha}, ${selQuanName}, ${selTinhName}, Việt Nam`);
+                            }
+                            queries.push(`${soNha}, ${selTinhName}, Việt Nam`);
+                        } else {
+                            queries.push(`${soNha}, Việt Nam`);
+                        }
+
+                        dest = await geocodeWithArcGis(queries, preferredProv);
+                        if (!dest) {
+                            throw new Error("Không tìm thấy địa chỉ này. Bạn hãy thử nhập kèm tên Tỉnh/Thành phố (ví dụ: 100 Trần Phú, Hà Tĩnh) hoặc chọn khu vực ở trên!");
+                        }
+
+                        var nom = await reverseGeocodeNominatim(dest.lat, dest.lon);
+                        var applied = await applyResolvedLocationToComboboxes(parsed, dest, nom);
+
+                        // Rút gọn ô Địa chỉ chi tiết chỉ giữ lại số nhà + tên đường sau khi đã điền đủ lên combobox
+                        var finalTinhName = tinh.value ? tinh.options[tinh.selectedIndex].dataset.name : (applied.province ? applied.province.name : '');
+                        var finalQuanName = quan.value ? quan.options[quan.selectedIndex].dataset.name : (applied.district ? applied.district.name : '');
+                        var finalPhuongName = phuong.value ? phuong.options[phuong.selectedIndex].dataset.name : (applied.wardName || '');
+                        var cleanedStreet = cleanStreetFromAddress(soNha, finalTinhName, finalQuanName, finalPhuongName);
+                        if (cleanedStreet) {
+                            soNhaInput.value = cleanedStreet;
+                        }
+                        hideAutoHint();
+                    } else {
+                        // Người dùng đã chọn đủ 3 combobox và nhập số nhà/tên đường (hoặc cùng tỉnh và đã tự chỉnh quận/phường)
+                        var tinhName = tinh.options[tinh.selectedIndex].dataset.name;
+                        var quanName = quan.options[quan.selectedIndex].dataset.name;
+                        var phuongName = phuong.options[phuong.selectedIndex].dataset.name;
+                        var cleanedInput = cleanStreetFromAddress(soNha, tinhName, quanName, phuongName);
+                        if (cleanedInput && cleanedInput !== soNha) {
+                            soNhaInput.value = cleanedInput;
+                            soNha = cleanedInput;
+                        }
+                        var selectedProvObj = allProvinces.find(p => String(p.code) === String(tinh.value)) || null;
+                        dest = await geocodeExactAddress(soNha, phuongName, quanName, tinhName, selectedProvObj);
+                        hideAutoHint();
+                    }
+                }
+                
+                // 2. Hiển thị bản đồ để kéo thả ghim
+                initOrUpdateMap(dest.lat, dest.lon);
+                
+                // 3. Tính khoảng cách thực tế (Driving Distance) dựa trên tọa độ của Ghim
+                await calculateOsrmRoute(dest.lat, dest.lon);
+
+            } catch (err) {
+                console.error("Lỗi khi định vị: ", err);
+                btn.innerHTML = '<i class="bi bi-check-lg fs-5"></i>';
+                btn.disabled = false;
+                resDiv.style.display = 'block';
+                
+                travelFee = 0;
+                isDistanceCalculated = false;
+                resDiv.innerHTML = `<span class="text-danger"><i class="bi bi-exclamation-triangle-fill"></i> Không thể đo khoảng cách. Hãy thử kiểm tra lại địa chỉ hoặc kết nối mạng!</span>`;
+                window.showErrorModal(err.message || "Đã xảy ra sự cố khi tự động đo khoảng cách. Vui lòng thử lại sau!");
+                upSummary();
+            }
+        }
+
+        window.addEventListener('load', function() {
+            resetDistance();
+        });
+    </script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+}
