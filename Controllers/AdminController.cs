@@ -727,7 +727,7 @@ namespace HamaStudio.Controllers
         }
 
         // ─────────────────────────────────────────────
-        // NHẬP LỊCH THỦ CÔNG CHO KHÁCH NGOÀI HỆ THỐNG
+        // ĐẶT LỊCH CHO KHÁCH HÀNG TẠI ADMIN
         // ─────────────────────────────────────────────
         [HttpGet]
         public JsonResult GetBookingFormCatalog()
@@ -964,7 +964,7 @@ namespace HamaStudio.Controllers
                 {
                     autoNotes.Add("Phí di chuyển: " + travelFee.ToString("N0") + "đ");
                 }
-                autoNotes.Add("Khách ngoài hệ thống — Admin nhập thủ công");
+                autoNotes.Add("Admin đặt lịch");
 
                 string finalNote = string.IsNullOrEmpty(cleanNote)
                     ? "[" + string.Join(" | ", autoNotes) + "]"
@@ -1046,7 +1046,7 @@ namespace HamaStudio.Controllers
             }
             catch (Exception ex)
             {
-                return Json(new { success = false, message = "Lỗi khi tạo lịch thủ công: " + ex.Message });
+                return Json(new { success = false, message = "Lỗi khi đặt lịch: " + ex.Message });
             }
         }
     }

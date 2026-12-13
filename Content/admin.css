@@ -1230,7 +1230,7 @@ body.admin-body {
     }
 }
 
-/* ═══ MANUAL BOOKING (KHÁCH NGOÀI HỆ THỐNG) ═══ */
+/* ═══ ĐẶT LỊCH (ADMIN) ═══ */
 .badge-external {
     display: inline-block;
     margin-left: 6px;
@@ -1247,7 +1247,7 @@ body.admin-body {
 .mb-layout {
     display: grid;
     grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.95fr);
-    gap: 20px;
+    gap: 18px;
     align-items: start;
     max-width: 100%;
 }
@@ -1260,9 +1260,9 @@ body.admin-body {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 12px;
-    padding: 20px;
+    padding: 18px;
     box-shadow: var(--shadow);
-    margin-bottom: 16px;
+    margin-bottom: 14px;
     min-width: 0;
 }
 
@@ -1276,8 +1276,8 @@ body.admin-body {
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    margin-bottom: 14px;
-    padding-bottom: 10px;
+    margin-bottom: 12px;
+    padding-bottom: 9px;
     border-bottom: 1px solid var(--border);
 }
 
@@ -1557,9 +1557,9 @@ body.admin-body {
     border-left: 4px solid var(--gold);
     background: #fdfaf5;
     border-radius: 9px;
-    padding: 12px 14px;
+    padding: 10px 13px;
     font-size: 12px;
-    line-height: 1.55;
+    line-height: 1.45;
 }
 
 .mb-addr-row {
