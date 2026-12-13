@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Admin — Hama Studio</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
-    <link rel="stylesheet" href="~/Content/admin.css?v=4" />
+    <link rel="stylesheet" href="~/Content/admin.css?v=5" />
 </head>
 <body class="admin-body">
     <!-- SIDEBAR -->
@@ -17,7 +17,7 @@
             <div class="nav-item" data-sec="booking-pending" onclick="switchSection('booking-pending')"><i class="bi bi-clock"></i><span>Lịch chờ xác nhận</span></div>
             <div class="nav-item" data-sec="booking-confirmed" onclick="switchSection('booking-confirmed')"><i class="bi bi-calendar-check"></i><span>Lịch đã xác nhận</span></div>
             <div class="nav-item" data-sec="history" onclick="switchSection('history')"><i class="bi bi-check2-circle"></i><span>Lịch sử hoàn thành</span></div>
-            <div class="nav-item" data-sec="manual-booking" onclick="switchSection('manual-booking')"><i class="bi bi-calendar-plus"></i><span>Nhập lịch thủ công</span></div>
+            <div class="nav-item" data-sec="manual-booking" onclick="switchSection('manual-booking')"><i class="bi bi-calendar-plus"></i><span>Đặt lịch</span></div>
             <div class="nav-item" data-sec="customers" onclick="switchSection('customers')"><i class="bi bi-people"></i><span>Khách hàng</span></div>
             <div class="nav-item" data-sec="services" onclick="switchSection('services')"><i class="bi bi-camera"></i><span>Dịch vụ</span></div>
             <div class="nav-item" data-sec="portfolio" onclick="switchSection('portfolio')"><i class="bi bi-images"></i><span>Portfolio</span></div>
@@ -92,7 +92,7 @@
                     <div class="filter-bar" style="margin-bottom:0">
                         <input class="search-input" id="search-pending" placeholder="Tìm khách hàng, dịch vụ..." />
                         <button class="btn btn-sm" onclick="doSearch('tbl-pending','search-pending')"><i class="bi bi-search"></i> Tìm</button>
-                        <button class="btn btn-primary btn-sm" onclick="switchSection('manual-booking')"><i class="bi bi-calendar-plus"></i> Nhập lịch thủ công</button>
+                        <button class="btn btn-primary btn-sm" onclick="switchSection('manual-booking')"><i class="bi bi-calendar-plus"></i> Đặt lịch</button>
                     </div>
                 </div>
                 <div class="table-wrap" tabindex="0" role="region" aria-label="Lịch chờ xác nhận"><table class="data-table booking-table"><thead><tr><th>ID</th><th>Khách hàng</th><th>SĐT</th><th>Dịch vụ</th><th>Ngày chụp</th><th>Khung giờ</th><th>Địa điểm</th><th>Tổng tiền</th><th>Đã cọc</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody id="tbl-pending"></tbody></table></div>
@@ -105,7 +105,7 @@
                     <div class="filter-bar" style="margin-bottom:0">
                         <input class="search-input" id="search-confirmed" placeholder="Tìm khách hàng, dịch vụ..." />
                         <button class="btn btn-sm" onclick="doSearch('tbl-confirmed','search-confirmed')"><i class="bi bi-search"></i> Tìm</button>
-                        <button class="btn btn-primary btn-sm" onclick="switchSection('manual-booking')"><i class="bi bi-calendar-plus"></i> Nhập lịch thủ công</button>
+                        <button class="btn btn-primary btn-sm" onclick="switchSection('manual-booking')"><i class="bi bi-calendar-plus"></i> Đặt lịch</button>
                     </div>
                 </div>
                 <div class="table-wrap" tabindex="0" role="region" aria-label="Lịch đã xác nhận"><table class="data-table booking-table"><thead><tr><th>ID</th><th>Khách hàng</th><th>SĐT</th><th>Dịch vụ</th><th>Ngày chụp</th><th>Khung giờ</th><th>Địa điểm</th><th>Tổng tiền</th><th>Đã cọc</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody id="tbl-confirmed"></tbody></table></div>
@@ -123,15 +123,12 @@
                 <div class="table-wrap" tabindex="0" role="region" aria-label="Lịch sử hoàn thành"><table class="data-table booking-table"><thead><tr><th>ID</th><th>Khách hàng</th><th>SĐT</th><th>Dịch vụ</th><th>Ngày chụp</th><th>Khung giờ</th><th>Địa điểm</th><th>Tổng tiền</th><th>Đã cọc</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody id="tbl-history"></tbody></table></div>
             </div>
 
-            <!-- ═══ MANUAL BOOKING (KHÁCH NGOÀI HỆ THỐNG) ═══ -->
+            <!-- ═══ ĐẶT LỊCH ═══ -->
             <div class="section" id="sec-manual-booking">
                 <div class="table-header">
-                    <div>
-                        <h3>Nhập lịch thủ công (Khách hàng ngoài hệ thống)</h3>
-                        <p style="font-size:12px;color:var(--text2);margin-top:3px">Tạo lịch chụp trực tiếp cho khách đặt qua điện thoại, fanpage hoặc đến tại studio với đầy đủ thông tin và tự động khóa slot trống.</p>
-                    </div>
+                    <h3>Đặt lịch</h3>
                     <div class="filter-bar" style="margin-bottom:0">
-                        <button type="button" class="btn btn-sm" onclick="window.HamaManualBooking && window.HamaManualBooking.reset()"><i class="bi bi-arrow-counterclockwise"></i> Làm mới form</button>
+                        <button type="button" class="btn btn-sm" onclick="window.HamaManualBooking && window.HamaManualBooking.reset()"><i class="bi bi-arrow-counterclockwise"></i> Làm mới</button>
                     </div>
                 </div>
 
@@ -139,43 +136,41 @@
 
                 <form id="mb-form" novalidate>
                     <div class="mb-layout">
-                        <!-- CỘT TRÁI: ĐẦY ĐỦ TRƯỜNG THÔNG TIN -->
+                        <!-- CỘT TRÁI: THÔNG TIN ĐẶT LỊCH -->
                         <div class="mb-col">
-                            <!-- 1. Thông tin khách hàng ngoài hệ thống -->
+                            <!-- 1. Thông tin khách hàng -->
                             <div class="mb-card">
                                 <div class="mb-card-head">
                                     <div class="mb-card-title"><span class="mb-step-num">1</span> Thông tin khách hàng</div>
-                                    <span class="badge-external">Ngoài hệ thống</span>
                                 </div>
                                 <div class="mb-row-2">
                                     <div class="mb-field">
-                                        <label for="mb-cust-name">Họ và tên khách hàng *</label>
-                                        <input type="text" id="mb-cust-name" class="mb-input" placeholder="Ví dụ: Nguyễn Minh Khang" autocomplete="name" required />
+                                        <label for="mb-cust-name">Họ và tên *</label>
+                                        <input type="text" id="mb-cust-name" class="mb-input" placeholder="Nhập họ tên" autocomplete="name" required />
                                     </div>
                                     <div class="mb-field">
-                                        <label for="mb-cust-phone">Số điện thoại liên hệ *</label>
-                                        <input type="tel" id="mb-cust-phone" class="mb-input" placeholder="Ví dụ: 0905 123 456" inputmode="tel" maxlength="15" required />
+                                        <label for="mb-cust-phone">Số điện thoại *</label>
+                                        <input type="tel" id="mb-cust-phone" class="mb-input" placeholder="Nhập số điện thoại" inputmode="tel" maxlength="15" required />
                                         <div id="mb-phone-hint" class="mb-hint"></div>
                                     </div>
                                 </div>
                                 <div class="mb-field" style="margin-bottom:0">
-                                    <label for="mb-cust-email">Email khách hàng (tùy chọn — dùng gửi xác nhận &amp; nhắc lịch)</label>
-                                    <input type="email" id="mb-cust-email" class="mb-input" placeholder="Nhập email khách hàng (nếu có)" />
+                                    <label for="mb-cust-email">Email (tùy chọn)</label>
+                                    <input type="email" id="mb-cust-email" class="mb-input" placeholder="Nhập email (nếu có)" />
                                     <label class="mb-check-inline">
                                         <input type="checkbox" id="mb-send-email" />
-                                        <span>Gửi email xác nhận đặt lịch cho khách ngay sau khi tạo</span>
+                                        <span>Gửi email xác nhận</span>
                                     </label>
                                 </div>
                             </div>
 
-                            <!-- 2. Chọn gói chụp -->
+                            <!-- 2. Gói chụp -->
                             <div class="mb-card">
                                 <div class="mb-card-head">
-                                    <div class="mb-card-title"><span class="mb-step-num">2</span> Chọn gói chụp *</div>
-                                    <span class="mb-hint" style="margin-top:0">Nhấp chọn 1 gói bên dưới</span>
+                                    <div class="mb-card-title"><span class="mb-step-num">2</span> Gói chụp *</div>
                                 </div>
                                 <div class="mb-field">
-                                    <input type="text" id="mb-pkg-search" class="mb-input" placeholder="Tìm nhanh tên gói chụp..." />
+                                    <input type="text" id="mb-pkg-search" class="mb-input" placeholder="Tìm gói chụp..." />
                                 </div>
                                 <div id="mb-pkg-list" class="mb-pkg-list"></div>
                             </div>
@@ -186,44 +181,41 @@
                                     <div class="mb-card-title"><span class="mb-step-num">3</span> Dịch vụ đi kèm</div>
                                 </div>
                                 <div id="mb-addons-wrap">
-                                    <div class="mb-hint">Vui lòng chọn gói chụp ở mục 2 để hiển thị các dịch vụ đi kèm.</div>
+                                    <div class="mb-hint">Chọn gói chụp để xem dịch vụ đi kèm.</div>
                                 </div>
                             </div>
 
                             <!-- 4. Địa điểm & Ghi chú -->
                             <div class="mb-card">
                                 <div class="mb-card-head">
-                                    <div class="mb-card-title"><span class="mb-step-num">4</span> Chi tiết địa điểm &amp; Ghi chú</div>
+                                    <div class="mb-card-title"><span class="mb-step-num">4</span> Địa điểm &amp; Ghi chú</div>
                                 </div>
                                 <div class="mb-field">
-                                    <label>Hình thức địa điểm chụp *</label>
-                                    <div class="mb-loc-modes" role="radiogroup" aria-label="Hình thức địa điểm chụp">
+                                    <div class="mb-loc-modes" role="radiogroup" aria-label="Địa điểm chụp">
                                         <button type="button" id="mb-mode-studio" class="mb-loc-btn active" role="radio" aria-checked="true">
                                             <i class="bi bi-building-check"></i>
                                             <div>
-                                                <strong>Chụp tại studio</strong>
-                                                <span>Miễn phí di chuyển • Đà Nẵng</span>
+                                                <strong>Tại studio</strong>
+                                                <span>Miễn phí di chuyển</span>
                                             </div>
                                         </button>
                                         <button type="button" id="mb-mode-outdoor" class="mb-loc-btn" role="radio" aria-checked="false">
                                             <i class="bi bi-geo-alt-fill"></i>
                                             <div>
-                                                <strong>Địa điểm ngoài / Ngoại cảnh</strong>
-                                                <span>Chọn khu vực &amp; tính phí di chuyển</span>
+                                                <strong>Ngoại cảnh</strong>
+                                                <span>Địa điểm ngoài studio</span>
                                             </div>
                                         </button>
                                     </div>
                                 </div>
 
                                 <div id="mb-studio-box" class="mb-studio-box mb-field">
-                                    <strong><i class="bi bi-check-circle-fill" style="color:var(--green)"></i> Chụp trực tiếp tại Hama Studio</strong><br />
-                                    <span>123 Võ Nguyên Giáp, Quận Ngũ Hành Sơn, Thành phố Đà Nẵng</span><br />
-                                    <span style="color:var(--green);font-weight:600">Khoảng cách: 0 km — Miễn phí di chuyển</span>
+                                    <strong><i class="bi bi-geo-alt-fill" style="color:var(--gold)"></i> Hama Studio</strong> — 123 Võ Nguyên Giáp, Ngũ Hành Sơn, Đà Nẵng
                                 </div>
 
                                 <div id="mb-outdoor-box" style="display:none">
                                     <div class="mb-field">
-                                        <label>Khu vực chụp hình</label>
+                                        <label>Khu vực</label>
                                         <div class="mb-row-3">
                                             <select id="mb-tinh" class="mb-select" aria-label="Tỉnh/Thành phố">
                                                 <option value="">-- Tỉnh/Thành phố --</option>
@@ -237,22 +229,22 @@
                                         </div>
                                     </div>
                                     <div class="mb-field">
-                                        <label for="mb-sonha">Địa chỉ chi tiết *</label>
+                                        <label for="mb-sonha">Địa chỉ *</label>
                                         <div class="mb-addr-row">
-                                            <input type="text" id="mb-sonha" class="mb-input" placeholder="VD: 100 Trần Phú, Đà Nẵng (tự nhận diện tỉnh/thành phố)" />
+                                            <input type="text" id="mb-sonha" class="mb-input" placeholder="Số nhà, tên đường..." />
                                             <button type="button" id="mb-btn-calc-dist" class="btn btn-sm" style="height:36px;white-space:nowrap"><i class="bi bi-geo-alt"></i> Đo khoảng cách</button>
                                         </div>
                                         <div id="mb-dist-result" class="mb-dist-box" style="display:none"></div>
                                     </div>
                                     <div class="mb-field">
-                                        <label for="mb-travel-fee">Phí di chuyển (VNĐ — tự động theo km, Admin có thể điều chỉnh)</label>
+                                        <label for="mb-travel-fee">Phí di chuyển (VNĐ)</label>
                                         <input type="number" id="mb-travel-fee" class="mb-input" min="0" step="10000" value="0" />
                                     </div>
                                 </div>
 
                                 <div class="mb-field" style="margin-bottom:0">
-                                    <label for="mb-note">Ghi chú yêu cầu đặc biệt</label>
-                                    <textarea id="mb-note" class="mb-textarea" rows="3" placeholder="Ví dụ: Concept cô dâu cổ điển, tone màu ấm, chụp 2 bộ trang phục..."></textarea>
+                                    <label for="mb-note">Ghi chú</label>
+                                    <textarea id="mb-note" class="mb-textarea" rows="2" placeholder="Ghi chú thêm (nếu có)..."></textarea>
                                 </div>
                             </div>
                         </div>
@@ -265,11 +257,11 @@
                                     <div class="mb-card-title"><span class="mb-step-num">5</span> Thời gian chụp *</div>
                                 </div>
                                 <div class="mb-field">
-                                    <label for="mb-date">Ngày chụp *</label>
+                                    <label for="mb-date">Ngày *</label>
                                     <input type="date" id="mb-date" class="mb-input" required />
                                 </div>
                                 <div class="mb-field" style="margin-bottom:0">
-                                    <label>Khung giờ buổi chụp *</label>
+                                    <label>Khung giờ *</label>
                                     <div id="mb-slot-grid" class="mb-slot-grid"></div>
                                     <div id="mb-slot-notice" class="mb-hint"></div>
                                 </div>
@@ -282,7 +274,7 @@
                                 </div>
 
                                 <div class="mb-field">
-                                    <label>Hình thức thanh toán</label>
+                                    <label>Thanh toán</label>
                                     <div class="mb-pay-grid">
                                         <button type="button" class="mb-pay-opt active" data-pay-mode="DatCoc">
                                             <strong>Cọc 30%</strong>
@@ -301,7 +293,7 @@
 
                                 <div class="mb-row-2">
                                     <div class="mb-field">
-                                        <label for="mb-pay-method">Phương thức thanh toán</label>
+                                        <label for="mb-pay-method">Phương thức</label>
                                         <select id="mb-pay-method" class="mb-select">
                                             <option value="Tiền mặt tại studio">Tiền mặt tại studio</option>
                                             <option value="Chuyển khoản QR">Chuyển khoản QR</option>
@@ -310,7 +302,7 @@
                                         </select>
                                     </div>
                                     <div class="mb-field">
-                                        <label for="mb-status">Trạng thái đơn</label>
+                                        <label for="mb-status">Trạng thái</label>
                                         <select id="mb-status" class="mb-select">
                                             <option value="Đã xác nhận" selected>Đã xác nhận</option>
                                             <option value="Đã đặt cọc">Đã đặt cọc</option>
@@ -322,9 +314,9 @@
                                 <div class="mb-sum-divider"></div>
 
                                 <div class="mb-sum-line"><span>Khách hàng:</span><span id="mb-sum-customer">—</span></div>
-                                <div class="mb-sum-line"><span>Số điện thoại:</span><span id="mb-sum-phone">—</span></div>
+                                <div class="mb-sum-line"><span>SĐT:</span><span id="mb-sum-phone">—</span></div>
                                 <div class="mb-sum-line"><span>Gói chụp:</span><span id="mb-sum-service">—</span></div>
-                                <div class="mb-sum-line"><span>Ngày chụp:</span><span id="mb-sum-date">—</span></div>
+                                <div class="mb-sum-line"><span>Ngày:</span><span id="mb-sum-date">—</span></div>
                                 <div class="mb-sum-line"><span>Khung giờ:</span><span id="mb-sum-slot">—</span></div>
                                 <div class="mb-sum-line"><span>Địa điểm:</span><span id="mb-sum-loc">—</span></div>
 
@@ -332,7 +324,7 @@
 
                                 <div class="mb-sum-line"><span>Giá gói:</span><span id="mb-sum-base">0 ₫</span></div>
                                 <div class="mb-sum-line"><span>Dịch vụ thêm:</span><span id="mb-sum-extra">0 ₫</span></div>
-                                <div class="mb-sum-line"><span>Phí di chuyển (<span id="mb-sum-dist-lbl">0 km</span>):</span><span id="mb-sum-travel">Miễn phí</span></div>
+                                <div class="mb-sum-line"><span>Di chuyển (<span id="mb-sum-dist-lbl">0 km</span>):</span><span id="mb-sum-travel">Miễn phí</span></div>
 
                                 <div class="mb-sum-divider"></div>
 
@@ -340,11 +332,11 @@
                                     <span>TỔNG CỘNG</span>
                                     <span class="amount" id="mb-sum-total">0 ₫</span>
                                 </div>
-                                <div class="mb-sum-line"><span>Đã thu / Đặt cọc:</span><span id="mb-sum-paid" style="color:var(--green)">0 ₫</span></div>
-                                <div class="mb-sum-line"><span>Còn lại cần thu:</span><span id="mb-sum-remaining">0 ₫</span></div>
+                                <div class="mb-sum-line"><span>Đã thu:</span><span id="mb-sum-paid" style="color:var(--green)">0 ₫</span></div>
+                                <div class="mb-sum-line"><span>Còn lại:</span><span id="mb-sum-remaining">0 ₫</span></div>
 
                                 <button type="submit" id="mb-btn-submit" class="btn btn-primary" style="width:100%;justify-content:center;padding:12px 16px;margin-top:14px;font-size:12.5px">
-                                    <i class="bi bi-calendar-plus"></i> Tạo lịch đặt thủ công
+                                    <i class="bi bi-calendar-plus"></i> Đặt lịch
                                 </button>
                             </div>
                         </div>
@@ -1349,6 +1341,6 @@
             }
         });
     </script>
-    <script src="~/Scripts/admin-manual-booking.js?v=1"></script>
+    <script src="~/Scripts/admin-manual-booking.js?v=2"></script>
 </body>
 </html>

@@ -126,7 +126,7 @@
     function loadCatalog(force) {
         if (state.catalogLoaded && !force) return Promise.resolve();
         var listEl = $('mb-pkg-list');
-        if (listEl) listEl.innerHTML = '<div class="mb-hint">Đang tải danh sách gói chụp...</div>';
+        if (listEl) listEl.innerHTML = '<div class="mb-hint">Đang tải gói chụp...</div>';
 
         return fetch('/Admin/GetBookingFormCatalog')
             .then(function (r) { return r.json(); })
@@ -137,7 +137,7 @@
                 renderPackages();
             })
             .catch(function () {
-                if (listEl) listEl.innerHTML = '<div class="mb-hint err">Không thể tải danh sách gói chụp.</div>';
+                if (listEl) listEl.innerHTML = '<div class="mb-hint err">Không thể tải gói chụp.</div>';
             });
     }
 
@@ -152,7 +152,7 @@
         });
 
         if (!items.length) {
-            listEl.innerHTML = '<div class="mb-hint">Không tìm thấy gói chụp phù hợp.</div>';
+            listEl.innerHTML = '<div class="mb-hint">Không tìm thấy gói chụp.</div>';
             return;
         }
 
@@ -191,12 +191,12 @@
         var wrap = $('mb-addons-wrap');
         if (!wrap) return;
         if (!state.selectedService) {
-            wrap.innerHTML = '<div class="mb-hint">Vui lòng chọn gói chụp ở mục 2 để hiển thị các dịch vụ đi kèm.</div>';
+            wrap.innerHTML = '<div class="mb-hint">Chọn gói chụp để xem dịch vụ đi kèm.</div>';
             return;
         }
         var addons = state.selectedService.DichVuBoSungs || [];
         if (!addons.length) {
-            wrap.innerHTML = '<div class="mb-hint">Gói chụp này hiện chưa có dịch vụ bổ sung riêng.</div>';
+            wrap.innerHTML = '<div class="mb-hint">Không có dịch vụ bổ sung.</div>';
             return;
         }
 
@@ -382,7 +382,7 @@
         if (!addr) {
             if (distBox) {
                 distBox.style.display = 'block';
-                distBox.innerHTML = '<span style="color:var(--red)">Vui lòng nhập địa chỉ chi tiết trước khi đo khoảng cách.</span>';
+                distBox.innerHTML = '<span style="color:var(--red)">Vui lòng nhập địa chỉ trước khi đo khoảng cách.</span>';
             }
             return;
         }
@@ -390,7 +390,7 @@
         if (btn) { btn.disabled = true; btn.innerHTML = '<i class="bi bi-hourglass-split"></i>'; }
         if (distBox) {
             distBox.style.display = 'block';
-            distBox.innerHTML = 'Đang định vị và đo khoảng cách từ Hama Studio Đà Nẵng...';
+            distBox.innerHTML = 'Đang đo khoảng cách...';
         }
 
         var geoUrl = 'https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&singleLine=' + encodeURIComponent(addr + ', Việt Nam') + '&countryCode=VNM&maxLocations=3';
@@ -424,7 +424,7 @@
             })
             .catch(function (err) {
                 if (distBox) {
-                    distBox.innerHTML = '<span style="color:var(--red)"><i class="bi bi-exclamation-triangle-fill"></i> ' + escHtml(err.message || 'Không thể đo tự động') + ' — Bạn vẫn có thể tự nhập phí di chuyển bên dưới.</span>';
+                    distBox.innerHTML = '<span style="color:var(--red)"><i class="bi bi-exclamation-triangle-fill"></i> ' + escHtml(err.message || 'Không thể đo tự động') + ' — Có thể tự nhập phí di chuyển bên dưới.</span>';
                 }
             })
             .finally(function () {
@@ -469,13 +469,13 @@
         if (notice) {
             if (!state.selectedService || !state.selectedDate) {
                 notice.className = 'mb-hint';
-                notice.textContent = 'Chọn gói chụp và ngày chụp để kiểm tra số ekip trống theo thời gian thực.';
+                notice.textContent = 'Chọn gói chụp và ngày để xem khung giờ trống.';
             } else if (availCount === 0) {
                 notice.className = 'mb-hint err';
-                notice.textContent = 'Ngày ' + formatDateVi(state.selectedDate) + ' đã kín toàn bộ khung giờ cho gói này.';
+                notice.textContent = 'Ngày ' + formatDateVi(state.selectedDate) + ' đã kín lịch.';
             } else {
                 notice.className = 'mb-hint ok';
-                notice.textContent = 'Ngày ' + formatDateVi(state.selectedDate) + ' còn ' + availCount + '/5 khung giờ trống (tối đa ' + maxSlots + ' ekip/khung giờ).';
+                notice.textContent = 'Còn ' + availCount + '/5 khung giờ trống (' + maxSlots + ' ekip/slot).';
             }
         }
     }
@@ -609,7 +609,7 @@
         var sendEmail = !!($('mb-send-email') && $('mb-send-email').checked);
 
         if (name.length < 2) {
-            showAlert('error', 'Vui lòng nhập <b>Họ và tên khách hàng</b> (tối thiểu 2 ký tự).');
+            showAlert('error', 'Vui lòng nhập <b>Họ và tên</b> (tối thiểu 2 ký tự).');
             if ($('mb-cust-name')) $('mb-cust-name').focus();
             return;
         }
@@ -620,11 +620,11 @@
             return;
         }
         if (!state.selectedService) {
-            showAlert('error', 'Vui lòng chọn <b>Gói chụp</b> cho khách hàng.');
+            showAlert('error', 'Vui lòng chọn <b>Gói chụp</b>.');
             return;
         }
         if (!addr) {
-            showAlert('error', 'Vui lòng chọn <b>Chụp tại studio</b> hoặc nhập đầy đủ <b>Địa điểm chụp</b>.');
+            showAlert('error', 'Vui lòng chọn <b>Tại studio</b> hoặc nhập <b>Địa chỉ</b>.');
             return;
         }
         if (!state.selectedDate) {
@@ -632,14 +632,14 @@
             return;
         }
         if (!state.selectedSlot) {
-            showAlert('error', 'Vui lòng chọn <b>Khung giờ chụp</b> còn trống.');
+            showAlert('error', 'Vui lòng chọn <b>Khung giờ</b>.');
             return;
         }
 
         var submitBtn = $('mb-btn-submit');
         if (submitBtn) {
             submitBtn.disabled = true;
-            submitBtn.innerHTML = '<i class="bi bi-hourglass-split"></i> Đang tạo lịch...';
+            submitBtn.innerHTML = '<i class="bi bi-hourglass-split"></i> Đang đặt lịch...';
         }
 
         var totals = computeTotals();
@@ -669,23 +669,23 @@
                         'success',
                         '<strong><i class="bi bi-check-circle-fill"></i> ' + escHtml(res.message) + extraMail + '</strong>'
                         + '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">'
-                        + '<button type="button" class="btn btn-primary btn-sm" onclick="switchSection(\'' + targetSec + '\')"><i class="bi bi-list-check"></i> Xem trong danh sách lịch</button>'
-                        + '<button type="button" class="btn btn-sm" onclick="window.HamaManualBooking.reset()"><i class="bi bi-plus-circle"></i> Nhập lịch khác</button>'
+                        + '<button type="button" class="btn btn-primary btn-sm" onclick="switchSection(\'' + targetSec + '\')"><i class="bi bi-list-check"></i> Xem danh sách</button>'
+                        + '<button type="button" class="btn btn-sm" onclick="window.HamaManualBooking.reset()"><i class="bi bi-plus-circle"></i> Đặt lịch khác</button>'
                         + '</div>'
                     );
                     refreshSlots();
                     if (typeof loadThongKe === 'function') loadThongKe();
                 } else {
-                    showAlert('error', escHtml((res && res.message) || 'Không thể tạo lịch thủ công. Vui lòng thử lại.'));
+                    showAlert('error', escHtml((res && res.message) || 'Không thể đặt lịch. Vui lòng thử lại.'));
                 }
             })
             .catch(function () {
-                showAlert('error', 'Lỗi kết nối máy chủ khi tạo lịch thủ công.');
+                showAlert('error', 'Lỗi kết nối máy chủ khi đặt lịch.');
             })
             .finally(function () {
                 if (submitBtn) {
                     submitBtn.disabled = false;
-                    submitBtn.innerHTML = '<i class="bi bi-calendar-plus"></i> Tạo lịch đặt thủ công';
+                    submitBtn.innerHTML = '<i class="bi bi-calendar-plus"></i> Đặt lịch';
                 }
             });
     }
