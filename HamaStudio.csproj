@@ -179,10 +179,13 @@
     <Compile Include="Controllers\BookingController.cs" />
     <Compile Include="Controllers\HomeController.cs" />
     <Compile Include="Controllers\AdminController.cs" />
+    <Compile Include="Controllers\ChatController.cs" />
     <Compile Include="Controllers\TestConnect.cs" />
+    <Compile Include="Helpers\ChatAiService.cs" />
     <Compile Include="Helpers\EmailHelper.cs" />
     <Compile Include="Helpers\EnvConfig.cs" />
     <Compile Include="Helpers\MongoDBContext.cs" />
+    <Compile Include="Helpers\PhoneValidator.cs" />
     <Compile Include="Global.asax.cs">
       <DependentUpon>Global.asax</DependentUpon>
     </Compile>

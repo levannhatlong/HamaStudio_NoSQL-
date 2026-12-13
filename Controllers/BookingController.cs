@@ -13,10 +13,14 @@ namespace HamaStudio.Controllers
         private readonly MongoDBContext _db = new MongoDBContext();
 
         [HttpGet]
-        public ActionResult Index(int? serviceId)
+        public ActionResult Index(int? serviceId, string date, string slot, string address)
         {
             if (Session["UserId"] == null)
             {
+                if (Request != null && !string.IsNullOrEmpty(Request.RawUrl))
+                {
+                    Session["PendingBookingReturnUrl"] = Request.RawUrl;
+                }
                 return RedirectToAction("Login", "Account");
             }
 
@@ -27,8 +31,23 @@ namespace HamaStudio.Controllers
                 s.DichVuBoSungs = dvbsList.Where(b => b.MaDichVu == s.MaDichVu).ToList();
             }
 
+            string prefillPhone = "";
+            if (!(Session["IsAdmin"] != null && (bool)Session["IsAdmin"]))
+            {
+                int userId = (int)Session["UserId"];
+                var kh = _db.KhachHangs.Find(k => k.MaKhachHang == userId).FirstOrDefault();
+                if (kh != null && PhoneValidator.NormalizeAndValidate(kh.SoDienThoai, true, out string validPrefillPhone, out _))
+                {
+                    prefillPhone = validPrefillPhone;
+                }
+            }
+
             ViewBag.Services = services;
             ViewBag.SelectedServiceId = serviceId;
+            ViewBag.PrefillDate = (date ?? "").Trim();
+            ViewBag.PrefillSlot = (slot ?? "").Trim();
+            ViewBag.PrefillAddress = (address ?? "").Trim();
+            ViewBag.PrefillPhone = prefillPhone;
             return View();
         }
 
@@ -58,14 +77,28 @@ namespace HamaStudio.Controllers
                     return View();
                 }
 
-                // Cập nhật SĐT cho khách hàng nếu có
-                if (!string.IsNullOrEmpty(SoDienThoai))
+                if (!PhoneValidator.NormalizeAndValidate(SoDienThoai, true, out string normalizedPhone, out string phoneError))
                 {
-                    _db.KhachHangs.UpdateOne(
-                        k => k.MaKhachHang == userId,
-                        Builders<KhachHang>.Update.Set(k => k.SoDienThoai, SoDienThoai)
-                    );
+                    ViewBag.Error = phoneError;
+                    var allServices = _db.DichVus.Find(_ => true).ToList();
+                    var dvbsList = _db.DichVuBoSungs.Find(_ => true).ToList();
+                    foreach (var s in allServices)
+                    {
+                        s.DichVuBoSungs = dvbsList.Where(b => b.MaDichVu == s.MaDichVu).ToList();
+                    }
+                    ViewBag.Services = allServices;
+                    ViewBag.SelectedServiceId = MaDichVu;
+                    ViewBag.PrefillDate = NgayChup.ToString("yyyy-MM-dd");
+                    ViewBag.PrefillSlot = KhungGio;
+                    ViewBag.PrefillAddress = DiaDiem;
+                    return View();
                 }
+
+                // Cập nhật SĐT chuẩn hóa cho khách hàng
+                _db.KhachHangs.UpdateOne(
+                    k => k.MaKhachHang == userId,
+                    Builders<KhachHang>.Update.Set(k => k.SoDienThoai, normalizedPhone)
+                );
 
                 // Tự tăng MaDatLich trong MongoDB
                 var lastBooking = _db.DatLiches.Find(_ => true).SortByDescending(b => b.MaDatLich).Limit(1).FirstOrDefault();

@@ -189,13 +189,18 @@ namespace HamaStudio.Controllers
         {
             string cleanName = (FullName ?? "").Trim();
             string cleanEmail = (Email ?? "").Trim();
-            string cleanPhone = (Phone ?? "").Trim();
             string cleanService = (ServiceInterest ?? "").Trim();
             string cleanMessage = (Message ?? "").Trim();
 
             if (string.IsNullOrEmpty(cleanName) || string.IsNullOrEmpty(cleanEmail))
             {
                 TempData["ContactError"] = "Vui lòng nhập đầy đủ Họ tên và Địa chỉ Email.";
+                return Redirect(Url.Action("About", "Home") + "#contact-section");
+            }
+
+            if (!PhoneValidator.NormalizeAndValidate(Phone, false, out string cleanPhone, out string phoneErr))
+            {
+                TempData["ContactError"] = phoneErr;
                 return Redirect(Url.Action("About", "Home") + "#contact-section");
             }
 

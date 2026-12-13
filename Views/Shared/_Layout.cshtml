@@ -187,6 +187,7 @@
         }
     </style>
     <link href="~/Content/theme.css?v=3" rel="stylesheet" />
+    <link href="~/Content/chatbot.css?v=2" rel="stylesheet" />
 </head>
 <body>
 
@@ -428,6 +429,55 @@
         </div>
     </footer>
 
+    <!-- ===== FLOATING AI CHATBOT WIDGET ===== -->
+    <button type="button" id="hamaChatFab" class="hama-chat-fab" aria-label="Mở khung trò chuyện trợ lý AI Hama Studio" aria-controls="hamaChatDialog" title="Trò chuyện cùng Trợ lý AI Hama Studio">
+        <i class="bi bi-chat-dots-fill" aria-hidden="true"></i>
+        <span class="hama-chat-fab-dot" aria-hidden="true"></span>
+    </button>
+    <div class="hama-chat-fab-tooltip" aria-hidden="true">Hỏi Trợ lý AI Hama Studio</div>
+
+    <dialog id="hamaChatDialog" popover="manual" aria-labelledby="hamaChatTitle" data-no-i18n>
+        <div class="hama-chat-header">
+            <div class="hama-chat-brand">
+                <div class="hama-chat-avatar" aria-hidden="true"><i class="bi bi-stars"></i></div>
+                <div>
+                    <h2 id="hamaChatTitle" class="hama-chat-title">Trợ lý AI Hama Studio</h2>
+                    <span class="hama-chat-subtitle">
+                        <span class="hama-chat-status-dot" aria-hidden="true"></span>
+                        <span id="hamaChatEngineLabel">Trợ lý Hama • Trực tuyến</span>
+                    </span>
+                </div>
+            </div>
+            <div class="hama-chat-header-actions">
+                <button type="button" id="hamaChatResetBtn" class="hama-chat-icon-btn" title="Cuộc trò chuyện mới" aria-label="Bắt đầu cuộc trò chuyện mới">
+                    <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+                </button>
+                <button type="button" id="hamaChatCloseBtn" class="hama-chat-icon-btn" title="Thu gọn khung chat" aria-label="Đóng khung chat">
+                    <i class="bi bi-x-lg" aria-hidden="true"></i>
+                </button>
+            </div>
+        </div>
+
+        <div id="hamaChatBody" class="hama-chat-body" role="log" aria-live="polite" aria-relevant="additions"></div>
+
+        <div id="hamaChatSuggestions" class="hama-chat-suggestions">
+            <div class="hama-chat-sugg-label">
+                <span><i class="bi bi-lightbulb me-1"></i> Gợi ý câu hỏi nhanh</span>
+            </div>
+            <div id="hamaChatSuggList" class="hama-chat-sugg-list"></div>
+        </div>
+
+        <form id="hamaChatForm" class="hama-chat-footer" autocomplete="off">
+            <button type="button" id="hamaChatToggleSugg" class="hama-chat-toggle-sugg active" title="Ẩn / Hiện gợi ý câu hỏi" aria-label="Ẩn hoặc hiện gợi ý câu hỏi" aria-expanded="true" aria-controls="hamaChatSuggestions">
+                <i class="bi bi-lightbulb-fill" aria-hidden="true"></i>
+            </button>
+            <input type="text" id="hamaChatInput" class="hama-chat-input" placeholder="Nhập câu hỏi về gói chụp, giá, lịch..." maxlength="1000" aria-label="Nhập câu hỏi cho trợ lý AI" />
+            <button type="submit" id="hamaChatSendBtn" class="hama-chat-send" title="Gửi câu hỏi" aria-label="Gửi câu hỏi">
+                <i class="bi bi-send-fill" aria-hidden="true"></i>
+            </button>
+        </form>
+    </dialog>
+
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script>
         (function () {
@@ -523,6 +573,7 @@
         })();
     </script>
     <script src="~/Scripts/i18n.js?v=1"></script>
+    <script src="~/Scripts/chatbot.js?v=2"></script>
     @RenderSection("Scripts", required: false)
 </body>
 </html>

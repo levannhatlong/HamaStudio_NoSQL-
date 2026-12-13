@@ -54,7 +54,7 @@ namespace HamaStudio.Controllers
                     Session["Username"] = user.TenDangNhap;
                     Session["FullName"] = user.HoTen;
                     Session["IsAdmin"] = false;
-                    return RedirectToAction("Index", "Home");
+                    return RedirectAfterCustomerLogin();
                 }
                 ViewBag.Error = "Tên đăng nhập hoặc mật khẩu không đúng.";
             }
@@ -194,7 +194,7 @@ namespace HamaStudio.Controllers
                         Session["Username"] = existingUser.TenDangNhap;
                         Session["FullName"] = existingUser.HoTen;
                         Session["IsAdmin"] = false;
-                        return RedirectToAction("Index", "Home");
+                        return RedirectAfterCustomerLogin();
                     }
 
                     // Tạo tài khoản mới cho khách hàng đăng nhập lần đầu bằng Google
@@ -230,7 +230,7 @@ namespace HamaStudio.Controllers
                     Session["Username"] = newUser.TenDangNhap;
                     Session["FullName"] = newUser.HoTen;
                     Session["IsAdmin"] = false;
-                    return RedirectToAction("Index", "Home");
+                    return RedirectAfterCustomerLogin();
                 }
             }
             catch (Exception ex)
@@ -238,6 +238,17 @@ namespace HamaStudio.Controllers
                 TempData["Error"] = "Có lỗi khi kết nối Google OAuth: " + ex.Message;
                 return RedirectToAction("Login");
             }
+        }
+
+        private ActionResult RedirectAfterCustomerLogin()
+        {
+            var pendingUrl = Session["PendingBookingReturnUrl"] as string;
+            Session.Remove("PendingBookingReturnUrl");
+            if (!string.IsNullOrEmpty(pendingUrl) && pendingUrl.StartsWith("/") && !pendingUrl.StartsWith("//"))
+            {
+                return Redirect(pendingUrl);
+            }
+            return RedirectToAction("Index", "Home");
         }
 
         private string GetGoogleRedirectUri()
@@ -374,13 +385,18 @@ namespace HamaStudio.Controllers
 
             string cleanName = (HoTen ?? "").Trim();
             string cleanEmail = (Email ?? "").Trim();
-            string cleanPhone = (SoDienThoai ?? "").Trim();
             string cleanGender = (GioiTinh ?? "").Trim();
             string cleanAddress = (DiaChi ?? "").Trim();
 
             if (string.IsNullOrEmpty(cleanName))
             {
                 TempData["ProfileError"] = "Họ và tên không được để trống.";
+                return RedirectToAction("Profile");
+            }
+
+            if (!PhoneValidator.NormalizeAndValidate(SoDienThoai, false, out string cleanPhone, out string phoneErr))
+            {
+                TempData["ProfileError"] = phoneErr;
                 return RedirectToAction("Profile");
             }
 

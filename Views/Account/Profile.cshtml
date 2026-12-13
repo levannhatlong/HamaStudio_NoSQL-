@@ -309,7 +309,8 @@
                             </div>
                             <div class="col-md-6">
                                 <label class="auth-label" for="profPhone">Số điện thoại</label>
-                                <input id="profPhone" type="tel" class="auth-input editable-field" value="@Model.SoDienThoai" name="SoDienThoai" placeholder="Chưa cập nhật" readonly />
+                                <input id="profPhone" type="tel" inputmode="tel" autocomplete="tel" maxlength="15" class="auth-input editable-field" value="@Model.SoDienThoai" name="SoDienThoai" placeholder="VD: 0905 123 456" oninput="sanitizeProfilePhone(this)" readonly />
+                                <div id="profPhoneError" class="small text-danger mt-1 d-none"></div>
                             </div>
                             <div class="col-md-6">
                                 <label class="auth-label" for="profGender">Giới tính</label>
@@ -530,5 +531,38 @@
                 btn.classList.toggle('active', btn.getAttribute('data-tab') === tabName);
             });
         }
+
+        function sanitizeProfilePhone(el) {
+            var sanitized = (el.value || '').replace(/[^0-9+\s.\-()]/g, '').replace(/(?!^)\+/g, '');
+            if (el.value !== sanitized) el.value = sanitized;
+            var errEl = document.getElementById('profPhoneError');
+            if (errEl) errEl.classList.add('d-none');
+        }
+
+        (function () {
+            var profForm = document.querySelector('form[action="/Account/Update"]');
+            if (!profForm) return;
+            profForm.addEventListener('submit', function (e) {
+                var phoneInput = document.getElementById('profPhone');
+                var errEl = document.getElementById('profPhoneError');
+                if (!phoneInput) return;
+                var raw = phoneInput.value.trim();
+                if (!raw) return; // Cho phép để trống ở trang hồ sơ
+                var cleaned = raw.replace(/[\s.\-()]/g, '');
+                if (cleaned.startsWith('+84')) cleaned = '0' + cleaned.slice(3);
+                else if (cleaned.startsWith('84') && (cleaned.length === 11 || cleaned.length === 12)) cleaned = '0' + cleaned.slice(2);
+                var valid = /^0(?:3[2-9]|5[25689]|7[06-9]|8[1-9]|9[0-9])\d{7}$/.test(cleaned) || /^02\d{9}$/.test(cleaned);
+                if (!valid) {
+                    e.preventDefault();
+                    if (errEl) {
+                        errEl.textContent = 'Số điện thoại không hợp lệ (cần 10 số Việt Nam đầu 03, 05, 07, 08, 09 hoặc +84).';
+                        errEl.classList.remove('d-none');
+                    }
+                    phoneInput.focus();
+                } else {
+                    phoneInput.value = cleaned;
+                }
+            });
+        })();
     </script>
 }

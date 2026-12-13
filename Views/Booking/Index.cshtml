@@ -247,6 +247,77 @@
         background: #fcfbf9;
     }
 
+    /* ===== LOCATION MODE TOGGLE (STUDIO / OUTDOOR) ===== */
+    .loc-mode-group {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin-bottom: 18px;
+    }
+
+    .loc-mode-btn {
+        border: 1.5px solid #e6e2da;
+        background: #ffffff;
+        color: var(--primary-dark);
+        border-radius: 10px;
+        padding: 12px 14px;
+        text-align: left;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        transition: var(--transition);
+    }
+
+    .loc-mode-btn i {
+        font-size: 1.25rem;
+        color: var(--accent-gold);
+        flex-shrink: 0;
+    }
+
+    .loc-mode-btn:hover {
+        border-color: var(--accent-gold);
+        background: #fdfaf5;
+    }
+
+    .loc-mode-btn.active {
+        border-color: var(--accent-gold);
+        background: #fdf9f1;
+        box-shadow: 0 4px 14px rgba(197, 168, 128, 0.18);
+    }
+
+    .studio-info-card {
+        border: 1px solid #e2d3b9;
+        border-left: 4px solid var(--accent-gold);
+        background: #fdfaf5;
+        border-radius: 10px;
+        padding: 14px 16px;
+        margin-bottom: 12px;
+    }
+
+    html[data-bs-theme="dark"] .loc-mode-btn {
+        background: #1f1f23;
+        border-color: #34343c;
+        color: #f1efe9;
+    }
+
+    html[data-bs-theme="dark"] .loc-mode-btn.active {
+        background: #27221a;
+        border-color: var(--accent-gold);
+    }
+
+    html[data-bs-theme="dark"] .studio-info-card {
+        background: #221f1a;
+        border-color: #4d402c;
+        color: #f1efe9;
+    }
+
+    @@media (max-width: 576px) {
+        .loc-mode-group {
+            grid-template-columns: 1fr;
+        }
+    }
+
     /* ===== TIME & CALENDAR ===== */
     .sidebar-box {
         background: white;
@@ -461,6 +532,13 @@
                     <i class="bi bi-exclamation-triangle-fill me-2"></i> @ViewBag.Error
                 </div>
             }
+            @if (!string.IsNullOrEmpty(ViewBag.PrefillDate as string) || !string.IsNullOrEmpty(ViewBag.PrefillSlot as string) || !string.IsNullOrEmpty(ViewBag.PrefillAddress as string))
+            {
+                <div class="alert alert-warning shadow-sm border-0 mb-4 rounded-3 d-flex align-items-center justify-content-center gap-2 small" style="background: rgba(197, 168, 128, 0.16); color: inherit;">
+                    <i class="bi bi-stars" style="color: var(--accent-gold);"></i>
+                    <span>Thông tin đặt lịch từ <strong>Trợ lý AI Hama Studio</strong> đã được điền sẵn — bạn có thể kiểm tra, chỉnh sửa hoặc chọn thêm dịch vụ đi kèm trước khi thanh toán.</span>
+                </div>
+            }
 
             <div class="row g-5">
                 <div class="col-lg-7">
@@ -533,40 +611,74 @@
                             </div>
                             <input type="hidden" id="hDiaDiemGop" name="DiaDiem" value="" />
 
-                            <!-- Các trường nhập mới -->
-                            <label for="tinhThanh" class="small text-uppercase fw-bold text-muted">Khu vực chụp hình *</label>
-                            <div class="row g-2 mb-3">
-                                <div class="col-md-4">
-                                    <select id="tinhThanh" class="input-luxury fw-bold text-dark" style="font-size: 0.85rem;" aria-label="Tỉnh/Thành phố" autocomplete="address-level1" onchange="onProvinceManualChange()">
-                                        <option value="">-- Tỉnh/Thành phố --</option>
-                                    </select>
-                                </div>
-                                <div class="col-md-4">
-                                    <select id="quanHuyen" class="input-luxury fw-bold text-dark" style="font-size: 0.85rem;" aria-label="Quận/Huyện" autocomplete="address-level2" onchange="onDistrictManualChange()" disabled>
-                                        <option value="">-- Quận/Huyện --</option>
-                                    </select>
-                                </div>
-                                <div class="col-md-4">
-                                    <select id="phuongXa" class="input-luxury fw-bold text-dark" style="font-size: 0.85rem;" aria-label="Phường/Xã" autocomplete="address-level3" onchange="onWardManualChange()" disabled>
-                                        <option value="">-- Phường/Xã --</option>
-                                    </select>
-                                </div>
-                            </div>
-                            
-                            <label for="soNha" class="small text-uppercase fw-bold text-muted">Địa chỉ chi tiết *</label>
-                            <div class="d-flex gap-2">
-                                <input type="text" id="soNha" class="input-luxury flex-grow-1" autocomplete="street-address" placeholder="VD: 100 Trần Phú, Hà Tĩnh (tự động điền khu vực ở trên)" oninput="onAddressInput()" onkeydown="onAddressKeyDown(event)" required>
-                                <button type="button" class="btn btn-dark rounded-3 d-flex align-items-center justify-content-center" style="width: 48px; height: 45px; flex-shrink: 0;" id="btnConfirmAddress" onclick="calculateDistance()" title="Xác nhận địa chỉ và tính phí">
-                                    <i class="bi bi-check-lg fs-5"></i>
+                            <!-- Chọn hình thức địa điểm: Chụp tại studio / Chụp ngoại cảnh -->
+                            <label class="small text-uppercase fw-bold text-muted d-block mb-2">Hình thức địa điểm chụp *</label>
+                            <div class="loc-mode-group" role="radiogroup" aria-label="Hình thức địa điểm chụp">
+                                <button type="button" id="btnModeStudio" class="loc-mode-btn" role="radio" aria-checked="false" onclick="setLocationMode('studio')">
+                                    <i class="bi bi-building-check" aria-hidden="true"></i>
+                                    <div>
+                                        <span class="d-block fw-bold small">Chụp tại studio</span>
+                                        <span class="d-block text-muted" style="font-size: 0.72rem;">Miễn phí di chuyển • Đà Nẵng</span>
+                                    </div>
+                                </button>
+                                <button type="button" id="btnModeOutdoor" class="loc-mode-btn active" role="radio" aria-checked="true" onclick="setLocationMode('outdoor')">
+                                    <i class="bi bi-geo-alt-fill" aria-hidden="true"></i>
+                                    <div>
+                                        <span class="d-block fw-bold small">Địa điểm ngoài / Ngoại cảnh</span>
+                                        <span class="d-block text-muted" style="font-size: 0.72rem;">Nhập địa chỉ &amp; tự đo khoảng cách</span>
+                                    </div>
                                 </button>
                             </div>
-                            <div id="addressAutoHint" class="small text-muted mt-1" style="display: none;"></div>
-                            <div id="distanceResult" class="small mt-2 p-2 rounded-2 bg-light border" style="display: none;"></div>
-                            <div id="mapPicker" class="border" style="height: 300px; width: 100%; border-radius: 8px; margin-top: 10px; display: none; z-index: 1; position: relative;"></div>
+
+                            <!-- Khối thông tin khi chọn Chụp tại studio -->
+                            <div id="studioAddressCard" class="studio-info-card" style="display: none;">
+                                <div class="d-flex align-items-start gap-2">
+                                    <i class="bi bi-check-circle-fill text-success mt-1"></i>
+                                    <div>
+                                        <div class="fw-bold small">Chụp trực tiếp tại Hama Studio</div>
+                                        <div class="small text-muted">123 Võ Nguyên Giáp, Quận Ngũ Hành Sơn, Thành phố Đà Nẵng</div>
+                                        <div class="small text-success fw-semibold mt-1">Khoảng cách: 0 km — Miễn phí di chuyển</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Khối nhập địa chỉ ngoại cảnh / địa điểm khác -->
+                            <div id="outdoorAddressBlock">
+                                <label for="tinhThanh" class="small text-uppercase fw-bold text-muted">Khu vực chụp hình *</label>
+                                <div class="row g-2 mb-3">
+                                    <div class="col-md-4">
+                                        <select id="tinhThanh" class="input-luxury fw-bold text-dark" style="font-size: 0.85rem;" aria-label="Tỉnh/Thành phố" autocomplete="address-level1" onchange="onProvinceManualChange()">
+                                            <option value="">-- Tỉnh/Thành phố --</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <select id="quanHuyen" class="input-luxury fw-bold text-dark" style="font-size: 0.85rem;" aria-label="Quận/Huyện" autocomplete="address-level2" onchange="onDistrictManualChange()" disabled>
+                                            <option value="">-- Quận/Huyện --</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <select id="phuongXa" class="input-luxury fw-bold text-dark" style="font-size: 0.85rem;" aria-label="Phường/Xã" autocomplete="address-level3" onchange="onWardManualChange()" disabled>
+                                            <option value="">-- Phường/Xã --</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                
+                                <label for="soNha" class="small text-uppercase fw-bold text-muted">Địa chỉ chi tiết *</label>
+                                <div class="d-flex gap-2">
+                                    <input type="text" id="soNha" class="input-luxury flex-grow-1" autocomplete="street-address" placeholder="VD: 100 Trần Phú, Hà Tĩnh (tự động điền khu vực ở trên)" oninput="onAddressInput()" onkeydown="onAddressKeyDown(event)" required>
+                                    <button type="button" class="btn btn-dark rounded-3 d-flex align-items-center justify-content-center" style="width: 48px; height: 45px; flex-shrink: 0;" id="btnConfirmAddress" onclick="calculateDistance()" title="Xác nhận địa chỉ và tính phí">
+                                        <i class="bi bi-check-lg fs-5"></i>
+                                    </button>
+                                </div>
+                                <div id="addressAutoHint" class="small text-muted mt-1" style="display: none;"></div>
+                                <div id="distanceResult" class="small mt-2 p-2 rounded-2 bg-light border" style="display: none;"></div>
+                                <div id="mapPicker" class="border" style="height: 300px; width: 100%; border-radius: 8px; margin-top: 10px; display: none; z-index: 1; position: relative;"></div>
+                            </div>
                         </div>
                         <div class="mb-4">
-                            <label class="small text-uppercase fw-bold text-muted">Số điện thoại liên hệ *</label>
-                            <input type="tel" id="soDienThoai" name="SoDienThoai" class="input-luxury" placeholder="Ví dụ: 0336 486 377" required>
+                            <label for="soDienThoai" class="small text-uppercase fw-bold text-muted">Số điện thoại liên hệ *</label>
+                            <input type="tel" id="soDienThoai" name="SoDienThoai" class="input-luxury" inputmode="tel" autocomplete="tel" maxlength="15" placeholder="Ví dụ: 0336 486 377" oninput="onPhoneInput(this)" onblur="validateBookingPhone(true)" required>
+                            <div id="phoneFeedback" class="small mt-1" style="display: none;"></div>
                         </div>
                         <div class="mb-4">
                             <label class="small text-uppercase fw-bold text-muted">Ghi chú yêu cầu đặc biệt</label>
@@ -836,7 +948,7 @@
             renderCal();
 
             // ==================== CHECK UNAVAILABLE SLOTS ====================
-            function checkUnavailableSlots(dateStr) {
+            function checkUnavailableSlots(dateStr, onSlotsLoaded) {
                 // Reset trạng thái tất cả các slot trước khi kiểm tra
                 document.querySelectorAll('.time-slot').forEach(btn => {
                     btn.removeAttribute('disabled');
@@ -935,6 +1047,9 @@
                             });
                             
                             updateSlotNotice();
+                            if (typeof onSlotsLoaded === 'function') {
+                                onSlotsLoaded();
+                            }
                         }
                     })
                     .catch(err => console.error("Lỗi khi kiểm tra lịch bận:", err));
@@ -978,6 +1093,38 @@
                 });
                 document.getElementById('noResults').style.display = (found === 0) ? 'block' : 'none';
             }
+
+            // ==================== AI CHATBOT PREFILL HELPER ====================
+            window.applyAiDateAndSlot = function (dateStr, slotStr) {
+                if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return;
+                var parts = dateStr.split('-');
+                var y = parseInt(parts[0], 10);
+                var m = parseInt(parts[1], 10);
+                var d = parseInt(parts[2], 10);
+                if (!y || !m || !d) return;
+
+                cur = new Date(y, m - 1, 1);
+                renderCal();
+
+                var dayBtn = document.querySelector(`.cal-day[data-y="${y}"][data-m="${m}"][data-d="${d}"]`);
+                if (dayBtn && !dayBtn.disabled) {
+                    document.querySelectorAll('.cal-day').forEach(b => b.classList.remove('selected'));
+                    dayBtn.classList.add('selected');
+                    var mm = String(m).padStart(2, '0');
+                    var dd = String(d).padStart(2, '0');
+                    document.getElementById('sumDate').textContent = dd + '/' + mm + '/' + y;
+                    document.getElementById('hNgayChup').value = dateStr;
+
+                    checkUnavailableSlots(dateStr, function () {
+                        if (slotStr) {
+                            var slotBtn = document.querySelector(`.time-slot[data-time="${slotStr}"]`);
+                            if (slotBtn && !slotBtn.disabled) {
+                                slotBtn.click();
+                            }
+                        }
+                    });
+                }
+            };
         })();
 
         // ==================== WIZARD & CALCULATION ====================
@@ -1130,7 +1277,62 @@
             updatePaymentDetails();
         }
 
+        var locationMode = 'outdoor'; // 'studio' | 'outdoor'
+        var STUDIO_FULL_ADDRESS = 'Chụp tại Hama Studio — 123 Võ Nguyên Giáp, Ngũ Hành Sơn, Đà Nẵng';
+
+        function setLocationMode(mode) {
+            locationMode = (mode === 'studio') ? 'studio' : 'outdoor';
+            var btnStudio = document.getElementById('btnModeStudio');
+            var btnOutdoor = document.getElementById('btnModeOutdoor');
+            var studioCard = document.getElementById('studioAddressCard');
+            var outdoorBlock = document.getElementById('outdoorAddressBlock');
+            var soNhaInput = document.getElementById('soNha');
+
+            if (btnStudio) {
+                btnStudio.classList.toggle('active', locationMode === 'studio');
+                btnStudio.setAttribute('aria-checked', locationMode === 'studio' ? 'true' : 'false');
+            }
+            if (btnOutdoor) {
+                btnOutdoor.classList.toggle('active', locationMode === 'outdoor');
+                btnOutdoor.setAttribute('aria-checked', locationMode === 'outdoor' ? 'true' : 'false');
+            }
+
+            if (locationMode === 'studio') {
+                if (studioCard) studioCard.style.display = 'block';
+                if (outdoorBlock) outdoorBlock.style.display = 'none';
+                if (soNhaInput) soNhaInput.removeAttribute('required');
+
+                travelFee = 0;
+                travelDistance = 0;
+                travelNote = 'Chụp tại Hama Studio (Miễn phí di chuyển)';
+                isDistanceCalculated = true;
+                var distEl = document.getElementById('sumDistance');
+                if (distEl) distEl.textContent = '0 km';
+                upSummary();
+            } else {
+                if (studioCard) studioCard.style.display = 'none';
+                if (outdoorBlock) outdoorBlock.style.display = 'block';
+                if (soNhaInput) soNhaInput.setAttribute('required', 'required');
+
+                isDistanceCalculated = false;
+                travelFee = 0;
+                travelDistance = 0;
+                travelNote = '';
+                var distEl2 = document.getElementById('sumDistance');
+                if (distEl2) distEl2.textContent = '0 km';
+                upSummary();
+            }
+        }
+
         function upSummary() {
+            if (locationMode === 'studio') {
+                document.getElementById('sumLoc').textContent = 'Chụp tại Hama Studio';
+                document.getElementById('hDiaDiemGop').value = STUDIO_FULL_ADDRESS;
+                document.getElementById('diaDiem').value = STUDIO_FULL_ADDRESS;
+                calcTotal();
+                return;
+            }
+
             var tinh = document.getElementById('tinhThanh');
             var quan = document.getElementById('quanHuyen');
             var phuong = document.getElementById('phuongXa');
@@ -1165,6 +1367,68 @@
             calcTotal();
         }
 
+        // ==================== PHONE VALIDATION ====================
+        function normalizeVnPhone(raw) {
+            var cleaned = (raw || '').trim().replace(/[\s.\-()]/g, '');
+            if (cleaned.startsWith('+84')) cleaned = '0' + cleaned.slice(3);
+            else if (cleaned.startsWith('84') && (cleaned.length === 11 || cleaned.length === 12)) cleaned = '0' + cleaned.slice(2);
+            return cleaned;
+        }
+
+        function checkVnPhone(raw) {
+            var trimmed = (raw || '').trim();
+            if (!trimmed) {
+                return { ok: false, message: 'Vui lòng nhập Số điện thoại liên hệ!' };
+            }
+            if (/[^0-9+\s.\-()]/.test(trimmed)) {
+                return { ok: false, message: 'Số điện thoại không được chứa chữ cái hoặc ký tự đặc biệt (VD: 0905123456 hoặc +84905123456).' };
+            }
+            var normalized = normalizeVnPhone(trimmed);
+            var vnMobile = /^0(?:3[2-9]|5[25689]|7[06-9]|8[1-9]|9[0-9])\d{7}$/;
+            var vnLandline = /^02\d{9}$/;
+            if (!vnMobile.test(normalized) && !vnLandline.test(normalized)) {
+                return { ok: false, message: 'Số điện thoại không hợp lệ. Vui lòng nhập số Việt Nam gồm 10 chữ số (đầu 03, 05, 07, 08, 09) hoặc cố định 11 số (đầu 02).' };
+            }
+            return { ok: true, normalized: normalized, message: 'Số điện thoại hợp lệ.' };
+        }
+
+        function onPhoneInput(el) {
+            // Chặn ngay chữ cái và ký tự lạ khi gõ hoặc dán
+            var sanitized = (el.value || '').replace(/[^0-9+\s.\-()]/g, '');
+            // Chỉ giữ dấu + nếu nằm ở đầu chuỗi
+            sanitized = sanitized.replace(/(?!^)\+/g, '');
+            if (el.value !== sanitized) {
+                el.value = sanitized;
+            }
+            validateBookingPhone(false);
+        }
+
+        function validateBookingPhone(showEmptyError) {
+            var input = document.getElementById('soDienThoai');
+            var fb = document.getElementById('phoneFeedback');
+            if (!input || !fb) return { ok: true };
+
+            var val = input.value.trim();
+            if (!val && !showEmptyError) {
+                fb.style.display = 'none';
+                input.style.borderBottomColor = '';
+                return { ok: false };
+            }
+
+            var res = checkVnPhone(val);
+            fb.style.display = 'block';
+            if (res.ok) {
+                fb.className = 'small mt-1 text-success';
+                fb.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i>' + res.message;
+                input.style.borderBottomColor = '#198754';
+            } else {
+                fb.className = 'small mt-1 text-danger';
+                fb.innerHTML = '<i class="bi bi-exclamation-circle-fill me-1"></i>' + res.message;
+                input.style.borderBottomColor = '#dc3545';
+            }
+            return res;
+        }
+
         // ==================== STEP TRANSITIONS ====================
         function goToStep2() {
             var fMaDichVu = document.getElementById('hMaDichVu').value;
@@ -1174,16 +1438,25 @@
             var quan = document.getElementById('quanHuyen').value;
             var phuong = document.getElementById('phuongXa').value;
             var soNha = document.getElementById('soNha').value.trim();
-            var fSoDienThoai = document.getElementById('soDienThoai').value;
+            var phoneInput = document.getElementById('soDienThoai');
+            var fSoDienThoai = phoneInput.value;
 
             // Kiểm tra các trường dữ liệu ở Step 1
             if (!fMaDichVu) { window.showErrorModal("Vui lòng chọn một Gói chụp dịch vụ ở khung bên trái!"); return; }
             if (!fNgayChup) { window.showErrorModal("Vui lòng chọn Ngày chụp trên lịch (Ngày phải sau hôm nay ít nhất 1 ngày)!"); return; }
             if (!fKhungGio) { window.showErrorModal("Vui lòng chọn Khung giờ cho buổi chụp!"); return; }
-            if (!soNha) { window.showErrorModal("Vui lòng nhập Địa chỉ chi tiết cho buổi chụp!"); return; }
-            if (!tinh) { window.showErrorModal("Vui lòng chọn Tỉnh/Thành phố hoặc nhập kèm tên thành phố vào ô Địa chỉ chi tiết rồi nhấn xác nhận (✓)!"); return; }
-            if (!isDistanceCalculated) { window.showErrorModal("Vui lòng nhấn nút Xác nhận (dấu tích) ở ô nhập địa chỉ để tính phí di chuyển trước khi tiếp tục!"); return; }
-            if (!fSoDienThoai.trim()) { window.showErrorModal("Vui lòng nhập Số điện thoại liên hệ!"); return; }
+            if (locationMode !== 'studio') {
+                if (!soNha) { window.showErrorModal("Vui lòng nhập Địa chỉ chi tiết hoặc chọn 'Chụp tại studio'!"); return; }
+                if (!tinh) { window.showErrorModal("Vui lòng chọn Tỉnh/Thành phố hoặc nhập kèm tên thành phố vào ô Địa chỉ chi tiết rồi nhấn xác nhận (✓)!"); return; }
+                if (!isDistanceCalculated) { window.showErrorModal("Vui lòng nhấn nút Xác nhận (dấu tích) ở ô nhập địa chỉ để tính phí di chuyển trước khi tiếp tục!"); return; }
+            }
+            var phoneCheck = validateBookingPhone(true);
+            if (!phoneCheck.ok) {
+                phoneInput.focus();
+                window.showErrorModal(phoneCheck.message);
+                return;
+            }
+            phoneInput.value = phoneCheck.normalized;
 
             // Chuyển UI
             document.getElementById('step1Container').style.display = 'none';
@@ -2288,6 +2561,48 @@
 
         window.addEventListener('load', function() {
             resetDistance();
+
+            var aiPrefill = {
+                serviceId: @(ViewBag.SelectedServiceId != null ? ViewBag.SelectedServiceId.ToString() : "null"),
+                date: @Html.Raw(Newtonsoft.Json.JsonConvert.SerializeObject((string)(ViewBag.PrefillDate ?? ""))),
+                slot: @Html.Raw(Newtonsoft.Json.JsonConvert.SerializeObject((string)(ViewBag.PrefillSlot ?? ""))),
+                address: @Html.Raw(Newtonsoft.Json.JsonConvert.SerializeObject((string)(ViewBag.PrefillAddress ?? ""))),
+                phone: @Html.Raw(Newtonsoft.Json.JsonConvert.SerializeObject((string)(ViewBag.PrefillPhone ?? "")))
+            };
+
+            if (aiPrefill.phone) {
+                var phoneInput = document.getElementById('soDienThoai');
+                if (phoneInput && !phoneInput.value) {
+                    phoneInput.value = aiPrefill.phone;
+                }
+            }
+
+            if (aiPrefill.serviceId) {
+                var pkgCard = document.querySelector('.booking-pkg-card[data-id="' + aiPrefill.serviceId + '"]');
+                if (pkgCard && typeof selectPackage === 'function') {
+                    selectPackage(pkgCard);
+                }
+            }
+
+            if (aiPrefill.date && typeof window.applyAiDateAndSlot === 'function') {
+                window.applyAiDateAndSlot(aiPrefill.date, aiPrefill.slot);
+            }
+
+            if (aiPrefill.address) {
+                var lowerAddr = aiPrefill.address.toLowerCase();
+                if (lowerAddr.indexOf('chụp tại hama studio') !== -1 || lowerAddr.indexOf('chụp tại studio') !== -1 || lowerAddr.trim() === 'tại studio' || lowerAddr.trim() === 'studio') {
+                    setLocationMode('studio');
+                } else {
+                    setLocationMode('outdoor');
+                    var addrInput = document.getElementById('soNha');
+                    if (addrInput) {
+                        addrInput.value = aiPrefill.address;
+                        if (typeof calculateDistance === 'function') {
+                            setTimeout(function () { calculateDistance(); }, 350);
+                        }
+                    }
+                }
+            }
         });
     </script>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
