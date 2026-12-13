@@ -660,7 +660,7 @@ namespace HamaStudio.Controllers
             var detail = ChatSessionStore.GetConversationDetailForAdmin(conversationId);
             if (detail == null)
             {
-                return Json(new { success = false, message = "Không tìm thấy cuộc trò chuyện (khách có thể đã đăng xuất)." }, JsonRequestBehavior.AllowGet);
+                return Json(new { success = false, message = "Không tìm thấy cuộc trò chuyện." }, JsonRequestBehavior.AllowGet);
             }
 
             return Json(new { success = true, conversation = detail }, JsonRequestBehavior.AllowGet);
@@ -701,7 +701,7 @@ namespace HamaStudio.Controllers
             var saved = ChatSessionStore.SendAdminReply(conversationId, adminName, clean);
             if (saved == null)
             {
-                return Json(new { success = false, message = "Không tìm thấy cuộc trò chuyện (khách có thể đã đăng xuất)." });
+                return Json(new { success = false, message = "Không tìm thấy cuộc trò chuyện." });
             }
 
             bool facebookSent = false;
@@ -739,8 +739,9 @@ namespace HamaStudio.Controllers
         {
             if (!IsAdmin()) return Json(new { success = false });
 
-            bool removed = ChatSessionStore.RemoveConversation(conversationId);
-            return Json(new { success = removed });
+            // Chỉ xóa cuộc trò chuyện ở phía Admin; lịch sử phía khách hàng vẫn giữ nguyên trong ChatHistory
+            bool cleared = ChatSessionStore.ClearForAdmin(conversationId);
+            return Json(new { success = cleared });
         }
 
         // ─────────────────────────────────────────────

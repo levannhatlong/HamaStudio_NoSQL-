@@ -9,11 +9,17 @@
         'hcm': 'ho chi minh', 'tphcm': 'ho chi minh', 'tp hcm': 'ho chi minh', 'sai gon': 'ho chi minh', 'saigon': 'ho chi minh', 'sg': 'ho chi minh',
         'hn': 'ha noi', 'hanoi': 'ha noi',
         'dn': 'da nang', 'danang': 'da nang',
-        'thua thien hue': 'hue', 'tt hue': 'hue', 'hue': 'hue',
+        'thua thien hue': 'hue', 'tt hue': 'hue', 'tthue': 'hue', 'hue': 'hue',
         'hp': 'hai phong', 'haiphong': 'hai phong',
         'ct': 'can tho', 'cantho': 'can tho',
-        'vung tau': 'ba ria vung tau', 'da lat': 'lam dong', 'dalat': 'lam dong',
-        'nha trang': 'khanh hoa', 'hoi an': 'quang nam', 'quy nhon': 'binh dinh'
+        'vung tau': 'ba ria vung tau', 'ba ria': 'ba ria vung tau', 'brvt': 'ba ria vung tau',
+        'da lat': 'lam dong', 'dalat': 'lam dong',
+        'nha trang': 'khanh hoa', 'nhatrang': 'khanh hoa',
+        'hoi an': 'quang nam', 'hoian': 'quang nam',
+        'quy nhon': 'binh dinh', 'quynhon': 'binh dinh',
+        'phan thiet': 'binh thuan', 'vinh': 'nghe an', 'ha long': 'quang ninh',
+        'phu quoc': 'kien giang', 'buon ma thuot': 'dak lak', 'pleiku': 'gia lai',
+        'bien hoa': 'dong nai', 'thu dau mot': 'binh duong'
     };
 
     var state = {
@@ -31,7 +37,10 @@
         provinces: [],
         provinceCache: {},
         provincesPromise: null,
-        autoFillTimer: null
+        autoFillTimer: null,
+        autoFillRequestId: 0,
+        lastAutoGeocode: null,
+        userTouchedDistrictOrWard: false
     };
 
     function $(id) { return document.getElementById(id); }
@@ -291,14 +300,41 @@
         }
         var cached = state.provinceCache[provinceCode];
         var dist = cached && (cached.districts || []).find(function (d) { return String(d.code) === String(districtCode); });
-        var wards = (dist && dist.wards) ? dist.wards : [];
-        var html = '<option value="">-- Phường/Xã --</option>';
-        wards.forEach(function (w) {
-            html += '<option value="' + w.code + '" data-name="' + escHtml(w.name) + '">' + escHtml(w.name) + '</option>';
-        });
-        phuongEl.innerHTML = html;
-        phuongEl.disabled = false;
-        return Promise.resolve(wards);
+        if (dist && dist.wards && dist.wards.length) {
+            var html = '<option value="">-- Phường/Xã --</option>';
+            dist.wards.forEach(function (w) {
+                html += '<option value="' + w.code + '" data-name="' + escHtml(w.name) + '">' + escHtml(w.name) + '</option>';
+            });
+            phuongEl.innerHTML = html;
+            phuongEl.disabled = false;
+            return Promise.resolve(dist.wards);
+        }
+        return fetch('https://provinces.open-api.vn/api/d/' + encodeURIComponent(districtCode) + '?depth=2')
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                var wards = (data && data.wards) || [];
+                var html = '<option value="">-- Phường/Xã --</option>';
+                wards.forEach(function (w) {
+                    html += '<option value="' + w.code + '" data-name="' + escHtml(w.name) + '">' + escHtml(w.name) + '</option>';
+                });
+                phuongEl.innerHTML = html;
+                phuongEl.disabled = false;
+                return wards;
+            })
+            .catch(function () { return []; });
+    }
+
+    function showAddrHint(html, isOk) {
+        var el = $('mb-addr-hint');
+        if (!el) return;
+        el.innerHTML = html;
+        el.className = isOk ? 'mb-hint ok' : 'mb-hint';
+        el.style.display = 'block';
+    }
+
+    function hideAddrHint() {
+        var el = $('mb-addr-hint');
+        if (el) el.style.display = 'none';
     }
 
     function matchProvince(raw) {
@@ -316,13 +352,394 @@
         return null;
     }
 
-    function detectProvinceInAddress(raw) {
-        var segments = (raw || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
-        for (var i = segments.length - 1; i >= 1; i--) {
-            var m = matchProvince(segments[i]);
-            if (m) return m;
+    function matchAdminList(candidates, list, level) {
+        if (!candidates || !list || !list.length) return null;
+        var cleanCands = candidates
+            .filter(Boolean)
+            .map(function (c) {
+                var norm = normalizeText(c);
+                return { raw: c, norm: norm, core: stripAdminPrefix(norm, level) };
+            })
+            .filter(function (c) { return c.core.length > 0; });
+
+        for (var i = 0; i < cleanCands.length; i++) {
+            var c = cleanCands[i];
+            for (var j = 0; j < list.length; j++) {
+                var item = list[j];
+                var itemNorm = normalizeText(item.name);
+                var itemCore = stripAdminPrefix(itemNorm, level);
+                if (itemCore === c.core || itemNorm === c.norm) return item;
+            }
+        }
+        for (var k = 0; k < cleanCands.length; k++) {
+            var c2 = cleanCands[k];
+            if (/^\d+$/.test(c2.core) || c2.core.length < 3) continue;
+            for (var m = 0; m < list.length; m++) {
+                var item2 = list[m];
+                var itemCore2 = stripAdminPrefix(normalizeText(item2.name), level);
+                if (/^\d+$/.test(itemCore2) || itemCore2.length < 3) continue;
+                if (itemCore2.indexOf(c2.core) > -1 || c2.core.indexOf(itemCore2) > -1) return item2;
+            }
         }
         return null;
+    }
+
+    function parseAddressFromInput(rawText) {
+        var result = {
+            raw: (rawText || '').trim(),
+            segments: [],
+            detectedProvince: null,
+            provinceSegmentIndex: -1,
+            trailingNoCommaProvinceText: ''
+        };
+        if (!result.raw) return result;
+
+        var segments = result.raw.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+        while (segments.length > 1) {
+            var lastNorm = normalizeText(segments[segments.length - 1]);
+            if (lastNorm === 'viet nam' || lastNorm === 'vietnam' || lastNorm === 'vn') segments.pop();
+            else break;
+        }
+        result.segments = segments;
+
+        if (segments.length >= 2) {
+            for (var i = segments.length - 1; i >= 1; i--) {
+                var segNorm = normalizeText(segments[i]);
+                if (/^(duong|pho|ngo|hem|kiet|so)\s+/.test(segNorm)) continue;
+                var matched = matchProvince(segments[i]);
+                if (matched) {
+                    result.detectedProvince = matched;
+                    result.provinceSegmentIndex = i;
+                    return result;
+                }
+            }
+        }
+
+        if (segments.length === 1 && state.provinces.length > 0) {
+            var fullNorm = normalizeText(segments[0]);
+            var forbidden = { duong: 1, pho: 1, ngo: 1, hem: 1, kiet: 1, so: 1, to: 1, ap: 1, khu: 1, cau: 1, cong: 1, vien: 1 };
+            var patterns = [];
+            state.provinces.forEach(function (p) {
+                var core = stripAdminPrefix(normalizeText(p.name), 'province');
+                if (core.length >= 4) patterns.push({ text: core, province: p });
+                var fullP = normalizeText(p.name);
+                if (fullP !== core) patterns.push({ text: fullP, province: p });
+            });
+            Object.keys(PROVINCE_ALIASES).forEach(function (alias) {
+                if (alias.length >= 4) {
+                    var p = matchProvince(alias);
+                    if (p) patterns.push({ text: alias, province: p });
+                }
+            });
+            patterns.sort(function (a, b) { return b.text.length - a.text.length; });
+
+            for (var idx = 0; idx < patterns.length; idx++) {
+                var pat = patterns[idx];
+                if (fullNorm.slice(-(pat.text.length + 1)) === (' ' + pat.text) && fullNorm.length > pat.text.length + 2) {
+                    var prefixPart = fullNorm.slice(0, fullNorm.length - pat.text.length).trim();
+                    var prefixWords = prefixPart.split(' ');
+                    var lastWordBefore = prefixWords[prefixWords.length - 1];
+                    if (!forbidden[lastWordBefore]) {
+                        result.detectedProvince = pat.province;
+                        result.trailingNoCommaProvinceText = pat.text;
+                        return result;
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    function cleanStreetFromAddress(rawAddress, tinhName, quanName, phuongName) {
+        if (!rawAddress) return '';
+        var trimmed = rawAddress.trim();
+        var parts = trimmed.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+        var tinhCore = stripAdminPrefix(normalizeText(tinhName), 'province');
+        var quanCore = stripAdminPrefix(normalizeText(quanName), 'district');
+        var phuongCore = stripAdminPrefix(normalizeText(phuongName), 'ward');
+
+        function isAdminPart(seg) {
+            var norm = normalizeText(seg);
+            if (!norm || norm === 'viet nam' || norm === 'vietnam' || norm === 'vn') return true;
+            if (/^(duong|pho|ngo|hem|kiet|so)\s+/.test(norm)) return false;
+            var pCore = stripAdminPrefix(norm, 'province');
+            var pAliased = PROVINCE_ALIASES[norm] || PROVINCE_ALIASES[pCore] || pCore;
+            if (tinhCore && (pCore === tinhCore || pAliased === tinhCore)) return true;
+            var dCore = stripAdminPrefix(norm, 'district');
+            if (quanCore && (dCore === quanCore || norm === normalizeText(quanName))) return true;
+            var wCore = stripAdminPrefix(norm, 'ward');
+            if (phuongCore && (wCore === phuongCore || norm === normalizeText(phuongName))) return true;
+            return false;
+        }
+
+        if (parts.length >= 2) {
+            while (parts.length > 1 && isAdminPart(parts[parts.length - 1])) parts.pop();
+            return parts.join(', ');
+        }
+
+        var parsed = parseAddressFromInput(trimmed);
+        if (parsed.trailingNoCommaProvinceText) {
+            var words = trimmed.split(/\s+/);
+            var suffixCount = parsed.trailingNoCommaProvinceText.split(' ').length;
+            if (words.length > suffixCount) {
+                return words.slice(0, words.length - suffixCount).join(' ').replace(/[,\s]+$/, '');
+            }
+        }
+        return trimmed;
+    }
+
+    function pickBestArcGisCandidate(candidates, preferredProvince) {
+        if (!candidates || !candidates.length) return null;
+        if (!preferredProvince || candidates.length === 1) return candidates[0];
+
+        var prefCore = stripAdminPrefix(normalizeText(preferredProvince.name), 'province');
+        var topScore = candidates[0].score || 0;
+        var nearTop = candidates.filter(function (c) { return (c.score || 0) >= topScore - 5; });
+        var scored = nearTop.map(function (c) {
+            var attr = c.attributes || {};
+            var bonus = 0;
+            var regProv = matchProvince(attr.Region);
+            if (regProv && String(regProv.code) === String(preferredProvince.code)) bonus += 10;
+            var cityNorm = normalizeText(attr.City);
+            var cityProv = matchProvince(attr.City);
+            if (cityNorm && (cityNorm === prefCore || stripAdminPrefix(cityNorm, 'province') === prefCore)) bonus += 5;
+            else if (cityProv && String(cityProv.code) !== String(preferredProvince.code)) bonus -= 8;
+            return { candidate: c, total: (c.score || 0) + bonus };
+        });
+        scored.sort(function (a, b) { return b.total - a.total; });
+        return scored[0].candidate;
+    }
+
+    async function geocodeWithArcGis(queries, preferredProvince) {
+        for (var i = 0; i < queries.length; i++) {
+            try {
+                var url = 'https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&singleLine=' + encodeURIComponent(queries[i]) + '&countryCode=VNM&outFields=Match_addr,StAddr,Nbrhd,District,City,Subregion,Region&maxLocations=5';
+                var res = await fetch(url);
+                var data = await res.json();
+                if (data && data.candidates && data.candidates.length > 0 && data.candidates[0].score >= 70) {
+                    var best = pickBestArcGisCandidate(data.candidates, preferredProvince);
+                    return {
+                        lat: best.location.y,
+                        lon: best.location.x,
+                        attributes: best.attributes || {},
+                        score: best.score
+                    };
+                }
+            } catch (e) { }
+        }
+        return null;
+    }
+
+    async function reverseGeocodeNominatim(lat, lon) {
+        try {
+            var url = 'https://nominatim.openstreetmap.org/reverse?format=json&lat=' + lat + '&lon=' + lon + '&zoom=18&addressdetails=1&accept-language=vi';
+            var res = await fetch(url);
+            var data = await res.json();
+            return (data && data.address) ? data.address : {};
+        } catch (e) {
+            return {};
+        }
+    }
+
+    async function applyResolvedLocationToComboboxes(parsedInput, geoResult, nominatimAddr) {
+        var attr = (geoResult && geoResult.attributes) ? geoResult.attributes : {};
+        var nomAddr = nominatimAddr || {};
+
+        var province = parsedInput.detectedProvince;
+        if (!province) {
+            var provCandidates = [attr.Region, nomAddr.state, nomAddr.province, nomAddr.city, attr.Subregion, attr.City];
+            for (var i = 0; i < provCandidates.length; i++) {
+                province = matchProvince(provCandidates[i]);
+                if (province) break;
+            }
+        }
+        if (!province) return { province: null, district: null, wardName: '' };
+
+        var tinhEl = $('mb-tinh');
+        var quanEl = $('mb-quan');
+        var phuongEl = $('mb-phuong');
+        if (!tinhEl || !quanEl || !phuongEl) return { province: null, district: null, wardName: '' };
+
+        tinhEl.value = String(province.code);
+        var provinceData = await loadDistricts(province.code);
+        var districts = (provinceData && provinceData.districts) ? provinceData.districts : [];
+
+        var userMiddleSegments = [];
+        if (parsedInput.segments.length >= 2) {
+            var endIdx = parsedInput.provinceSegmentIndex > 0 ? parsedInput.provinceSegmentIndex : parsedInput.segments.length;
+            for (var s = endIdx - 1; s >= 1; s--) userMiddleSegments.push(parsedInput.segments[s]);
+        }
+
+        var matchAddrSegments = (attr.Match_addr || '')
+            .split(',')
+            .map(function (seg) { return seg.trim(); })
+            .filter(function (seg) { return seg && !/^\d{4,6}$/.test(seg); });
+
+        var districtCandidates = userMiddleSegments.concat([
+            attr.Subregion, attr.District, nomAddr.city_district, nomAddr.county, nomAddr.district, attr.City, nomAddr.town, nomAddr.city
+        ]).concat(matchAddrSegments);
+        if (parsedInput.provinceSegmentIndex > 0) districtCandidates.unshift(parsedInput.segments[parsedInput.provinceSegmentIndex]);
+        else if (parsedInput.trailingNoCommaProvinceText) districtCandidates.unshift(parsedInput.trailingNoCommaProvinceText);
+
+        var matchedDistrict = matchAdminList(districtCandidates, districts, 'district');
+        var matchedWard = null;
+
+        var wardCandidates = userMiddleSegments.concat([
+            attr.Nbrhd, nomAddr.quarter, nomAddr.suburb, nomAddr.village, nomAddr.hamlet, attr.District, attr.City, nomAddr.neighbourhood
+        ]).concat(matchAddrSegments);
+
+        if (!matchedDistrict && districts.length > 0) {
+            for (var dIdx = 0; dIdx < districts.length; dIdx++) {
+                var foundW = matchAdminList(wardCandidates, districts[dIdx].wards || [], 'ward');
+                if (foundW) {
+                    matchedDistrict = districts[dIdx];
+                    matchedWard = foundW;
+                    break;
+                }
+            }
+        }
+
+        var provCore = stripAdminPrefix(normalizeText(province.name), 'province');
+        if (!matchedDistrict && districts.length > 0) {
+            matchedDistrict = districts.find(function (d) {
+                return stripAdminPrefix(normalizeText(d.name), 'district') === provCore;
+            }) || null;
+        }
+
+        function pickDynamicWardLabel(distCoreCheck) {
+            var fb = [nomAddr.suburb, nomAddr.quarter, nomAddr.village, nomAddr.hamlet, attr.Nbrhd, attr.City].filter(Boolean);
+            for (var k = 0; k < fb.length; k++) {
+                var fwNorm = normalizeText(fb[k]);
+                var fwCore = stripAdminPrefix(fwNorm, 'ward');
+                var hasPrefix = /^(phuong|xa|thi tran)\s+/.test(fwNorm);
+                if (hasPrefix || (fwCore && fwCore !== provCore && fwCore !== distCoreCheck)) return fb[k];
+            }
+            return '';
+        }
+
+        var selectedWardName = '';
+        if (matchedDistrict) {
+            quanEl.value = String(matchedDistrict.code);
+            var wards = await loadWards(province.code, matchedDistrict.code);
+            var distCore = stripAdminPrefix(normalizeText(matchedDistrict.name), 'district');
+
+            if (!matchedWard) {
+                var filteredWardCands = wardCandidates.filter(function (c) {
+                    if (!c) return false;
+                    var n = normalizeText(c);
+                    var wCore = stripAdminPrefix(n, 'ward');
+                    if (/^(phuong|xa|thi tran)\s+/.test(n)) return true;
+                    return wCore !== provCore && wCore !== distCore;
+                });
+                matchedWard = matchAdminList(filteredWardCands, wards, 'ward');
+            }
+
+            if (matchedWard) {
+                phuongEl.value = String(matchedWard.code);
+                selectedWardName = matchedWard.name;
+            } else {
+                var dynamicWard = pickDynamicWardLabel(distCore);
+                if (dynamicWard) {
+                    var opt = document.createElement('option');
+                    opt.value = 'auto_ward';
+                    opt.setAttribute('data-name', dynamicWard);
+                    opt.textContent = dynamicWard;
+                    phuongEl.appendChild(opt);
+                    phuongEl.value = 'auto_ward';
+                    selectedWardName = dynamicWard;
+                }
+            }
+        } else {
+            var twoTierWard = pickDynamicWardLabel('');
+            if (twoTierWard) {
+                phuongEl.innerHTML = '<option value="">-- Phường/Xã --</option>';
+                var opt2 = document.createElement('option');
+                opt2.value = 'auto_ward';
+                opt2.setAttribute('data-name', twoTierWard);
+                opt2.textContent = twoTierWard;
+                phuongEl.appendChild(opt2);
+                phuongEl.value = 'auto_ward';
+                phuongEl.disabled = false;
+                selectedWardName = twoTierWard;
+            }
+        }
+
+        updateSummary();
+        return { province: province, district: matchedDistrict, wardName: selectedWardName };
+    }
+
+    async function autoFillComboboxesFromInput(rawVal) {
+        var reqId = ++state.autoFillRequestId;
+        await ensureProvincesLoaded();
+
+        var parsed = parseAddressFromInput(rawVal);
+        var tinhEl = $('mb-tinh');
+        var selectedProvObj = null;
+        if (!parsed.detectedProvince && tinhEl && tinhEl.value) {
+            selectedProvObj = state.provinces.find(function (p) { return String(p.code) === String(tinhEl.value); }) || null;
+        }
+        var targetProv = parsed.detectedProvince || selectedProvObj;
+        if (!targetProv && rawVal.length < 8) return;
+
+        showAddrHint('<i class="bi bi-hourglass-split"></i> Đang tự động nhận diện khu vực từ địa chỉ...', false);
+
+        try {
+            var queries = [];
+            if (parsed.detectedProvince) {
+                queries.push(rawVal + ', Việt Nam');
+                var streetOnly = cleanStreetFromAddress(rawVal, parsed.detectedProvince.name, '', '');
+                if (streetOnly && streetOnly !== rawVal) queries.push(streetOnly + ', ' + parsed.detectedProvince.name + ', Việt Nam');
+            } else if (selectedProvObj) {
+                queries.push(rawVal + ', ' + selectedProvObj.name + ', Việt Nam');
+            } else {
+                queries.push(rawVal + ', Việt Nam');
+            }
+
+            var geo = await geocodeWithArcGis(queries, targetProv);
+            if (reqId !== state.autoFillRequestId) return;
+
+            if (!geo) {
+                if (parsed.detectedProvince && tinhEl) {
+                    tinhEl.value = String(parsed.detectedProvince.code);
+                    await loadDistricts(parsed.detectedProvince.code);
+                    updateSummary();
+                    showAddrHint('<i class="bi bi-check2-circle"></i> Đã chọn: <strong>' + escHtml(parsed.detectedProvince.name) + '</strong>.', true);
+                } else {
+                    hideAddrHint();
+                }
+                return;
+            }
+
+            var nom = await reverseGeocodeNominatim(geo.lat, geo.lon);
+            if (reqId !== state.autoFillRequestId) return;
+
+            var applied = await applyResolvedLocationToComboboxes(parsed, geo, nom);
+            if (reqId !== state.autoFillRequestId) return;
+
+            var tinhEl2 = $('mb-tinh');
+            var quanEl2 = $('mb-quan');
+            var phuongEl2 = $('mb-phuong');
+            state.lastAutoGeocode = {
+                rawText: rawVal,
+                lat: geo.lat,
+                lon: geo.lon,
+                provinceCode: tinhEl2 ? tinhEl2.value : '',
+                districtCode: quanEl2 ? quanEl2.value : '',
+                wardValue: phuongEl2 ? phuongEl2.value : '',
+                tinhName: applied.province ? applied.province.name : '',
+                quanName: applied.district ? applied.district.name : '',
+                wardName: applied.wardName || ''
+            };
+
+            var areaLabel = [applied.wardName, applied.district ? applied.district.name : '', applied.province ? applied.province.name : ''].filter(Boolean).join(', ');
+            if (areaLabel) {
+                showAddrHint('<i class="bi bi-check2-circle"></i> Đã tự động điền khu vực: <strong>' + escHtml(areaLabel) + '</strong>. Nhấn <b>Đo khoảng cách</b> để tính phí.', true);
+            } else {
+                hideAddrHint();
+            }
+        } catch (e) {
+            hideAddrHint();
+        }
     }
 
     function setLocationMode(mode) {
@@ -348,6 +765,7 @@
             state.travelFee = 0;
             var feeInput = $('mb-travel-fee');
             if (feeInput) feeInput.value = '0';
+            hideAddrHint();
         } else {
             ensureProvincesLoaded();
         }
@@ -375,11 +793,19 @@
         return parts.join(', ');
     }
 
-    function calculateOutdoorDistance() {
-        var addr = getComposedAddress();
+    async function calculateOutdoorDistance() {
+        var soNhaInput = $('mb-sonha');
+        var soNha = soNhaInput ? soNhaInput.value.trim() : '';
         var distBox = $('mb-dist-result');
         var btn = $('mb-btn-calc-dist');
-        if (!addr) {
+
+        if (state.autoFillTimer) {
+            clearTimeout(state.autoFillTimer);
+            state.autoFillTimer = null;
+        }
+        state.autoFillRequestId++;
+
+        if (!soNha) {
             if (distBox) {
                 distBox.style.display = 'block';
                 distBox.innerHTML = '<span style="color:var(--red)">Vui lòng nhập địa chỉ trước khi đo khoảng cách.</span>';
@@ -387,49 +813,109 @@
             return;
         }
 
-        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="bi bi-hourglass-split"></i>'; }
+        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Đang đo...'; }
         if (distBox) {
             distBox.style.display = 'block';
-            distBox.innerHTML = 'Đang đo khoảng cách...';
+            distBox.innerHTML = 'Đang định vị khu vực và đo khoảng cách...';
         }
 
-        var geoUrl = 'https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&singleLine=' + encodeURIComponent(addr + ', Việt Nam') + '&countryCode=VNM&maxLocations=3';
-        fetch(geoUrl)
-            .then(function (r) { return r.json(); })
-            .then(function (gData) {
-                var cand = gData && gData.candidates && gData.candidates[0];
-                if (!cand || !cand.location) throw new Error('Không tìm thấy tọa độ cho địa chỉ này.');
-                var lon = cand.location.x;
-                var lat = cand.location.y;
-                var osrmUrl = 'https://router.project-osrm.org/route/v1/driving/' + STUDIO_COORDS.lon + ',' + STUDIO_COORDS.lat + ';' + lon + ',' + lat + '?overview=false';
-                return fetch(osrmUrl).then(function (r) { return r.json(); });
-            })
-            .then(function (rData) {
-                if (!rData || !rData.routes || !rData.routes.length) throw new Error('Không đo được tuyến đường.');
-                var km = Math.round(rData.routes[0].distance / 1000);
-                state.distanceKm = km;
-                var fee = km <= 10 ? 0 : (km - 10) * 10000;
-                state.travelFee = fee;
-                var feeInput = $('mb-travel-fee');
-                if (feeInput) feeInput.value = String(fee);
+        try {
+            await ensureProvincesLoaded();
 
-                if (distBox) {
-                    if (fee === 0) {
-                        distBox.innerHTML = '<span style="color:var(--green);font-weight:700"><i class="bi bi-check-circle-fill"></i> Khoảng cách: ' + km + ' km — Miễn phí di chuyển</span>';
+            var tinh = $('mb-tinh');
+            var quan = $('mb-quan');
+            var phuong = $('mb-phuong');
+            var parsed = parseAddressFromInput(soNha);
+            var dest = null;
+
+            if (state.lastAutoGeocode &&
+                state.lastAutoGeocode.rawText === soNha &&
+                tinh && tinh.value === state.lastAutoGeocode.provinceCode &&
+                quan && quan.value === state.lastAutoGeocode.districtCode &&
+                phuong && phuong.value === state.lastAutoGeocode.wardValue) {
+                dest = { lat: state.lastAutoGeocode.lat, lon: state.lastAutoGeocode.lon };
+                var cleaned = cleanStreetFromAddress(soNha, state.lastAutoGeocode.tinhName, state.lastAutoGeocode.quanName, state.lastAutoGeocode.wardName);
+                if (cleaned && soNhaInput) soNhaInput.value = cleaned;
+                hideAddrHint();
+            } else {
+                var hasDiffProv = parsed.detectedProvince && tinh && String(parsed.detectedProvince.code) !== String(tinh.value);
+                var hasMissing = !tinh || !tinh.value || !quan || !quan.value || !phuong || !phuong.value;
+                var shouldAutoFill = hasDiffProv || hasMissing || (parsed.detectedProvince && !state.userTouchedDistrictOrWard);
+
+                var queries = [];
+                var preferredProv = parsed.detectedProvince;
+                if (shouldAutoFill) {
+                    if (parsed.detectedProvince) {
+                        queries.push(soNha + ', Việt Nam');
+                        var streetOnly = cleanStreetFromAddress(soNha, parsed.detectedProvince.name, '', '');
+                        if (streetOnly && streetOnly !== soNha) queries.push(streetOnly + ', ' + parsed.detectedProvince.name + ', Việt Nam');
+                    } else if (tinh && tinh.value) {
+                        var selTinhName = tinh.options[tinh.selectedIndex].getAttribute('data-name') || '';
+                        var selQuanName = (quan && quan.value) ? (quan.options[quan.selectedIndex].getAttribute('data-name') || '') : '';
+                        preferredProv = state.provinces.find(function (p) { return String(p.code) === String(tinh.value); }) || null;
+                        if (selQuanName) queries.push(soNha + ', ' + selQuanName + ', ' + selTinhName + ', Việt Nam');
+                        queries.push(soNha + ', ' + selTinhName + ', Việt Nam');
                     } else {
-                        distBox.innerHTML = '<span style="color:#9a6b16;font-weight:700"><i class="bi bi-geo-alt-fill"></i> Khoảng cách: ' + km + ' km — Phí di chuyển: ' + fmtMoney(fee) + '</span>';
+                        queries.push(soNha + ', Việt Nam');
                     }
+
+                    dest = await geocodeWithArcGis(queries, preferredProv);
+                    if (!dest) throw new Error('Không tìm thấy tọa độ cho địa chỉ này. Thử nhập kèm tên Tỉnh/Thành phố.');
+
+                    var nom = await reverseGeocodeNominatim(dest.lat, dest.lon);
+                    var applied = await applyResolvedLocationToComboboxes(parsed, dest, nom);
+                    var finalTinh = (tinh && tinh.value) ? (tinh.options[tinh.selectedIndex].getAttribute('data-name') || '') : (applied.province ? applied.province.name : '');
+                    var finalQuan = (quan && quan.value) ? (quan.options[quan.selectedIndex].getAttribute('data-name') || '') : (applied.district ? applied.district.name : '');
+                    var finalPhuong = (phuong && phuong.value) ? (phuong.options[phuong.selectedIndex].getAttribute('data-name') || '') : (applied.wardName || '');
+                    var cleanedStreet = cleanStreetFromAddress(soNha, finalTinh, finalQuan, finalPhuong);
+                    if (cleanedStreet && soNhaInput) soNhaInput.value = cleanedStreet;
+                    hideAddrHint();
+                } else {
+                    var tName = tinh.options[tinh.selectedIndex].getAttribute('data-name') || '';
+                    var qName = quan.options[quan.selectedIndex].getAttribute('data-name') || '';
+                    var wName = phuong.options[phuong.selectedIndex].getAttribute('data-name') || '';
+                    var cleanedIn = cleanStreetFromAddress(soNha, tName, qName, wName);
+                    if (cleanedIn && cleanedIn !== soNha && soNhaInput) {
+                        soNhaInput.value = cleanedIn;
+                        soNha = cleanedIn;
+                    }
+                    preferredProv = state.provinces.find(function (p) { return String(p.code) === String(tinh.value); }) || null;
+                    queries.push(soNha + ', ' + wName + ', ' + qName + ', ' + tName + ', Việt Nam');
+                    queries.push(soNha + ', ' + qName + ', ' + tName + ', Việt Nam');
+                    queries.push(wName + ', ' + qName + ', ' + tName + ', Việt Nam');
+                    dest = await geocodeWithArcGis(queries, preferredProv);
+                    if (!dest) throw new Error('Không tìm thấy tọa độ cho địa chỉ này.');
+                    hideAddrHint();
                 }
-                updateSummary();
-            })
-            .catch(function (err) {
-                if (distBox) {
-                    distBox.innerHTML = '<span style="color:var(--red)"><i class="bi bi-exclamation-triangle-fill"></i> ' + escHtml(err.message || 'Không thể đo tự động') + ' — Có thể tự nhập phí di chuyển bên dưới.</span>';
+            }
+
+            var osrmUrl = 'https://router.project-osrm.org/route/v1/driving/' + STUDIO_COORDS.lon + ',' + STUDIO_COORDS.lat + ';' + dest.lon + ',' + dest.lat + '?overview=false';
+            var rRes = await fetch(osrmUrl);
+            var rData = await rRes.json();
+            if (!rData || !rData.routes || !rData.routes.length) throw new Error('Không đo được tuyến đường.');
+
+            var km = Math.round(rData.routes[0].distance / 1000);
+            state.distanceKm = km;
+            var fee = km <= 10 ? 0 : (km - 10) * 10000;
+            state.travelFee = fee;
+            var feeInput = $('mb-travel-fee');
+            if (feeInput) feeInput.value = String(fee);
+
+            if (distBox) {
+                if (fee === 0) {
+                    distBox.innerHTML = '<span style="color:var(--green);font-weight:700"><i class="bi bi-check-circle-fill"></i> Khoảng cách: ' + km + ' km — Miễn phí di chuyển</span>';
+                } else {
+                    distBox.innerHTML = '<span style="color:#9a6b16;font-weight:700"><i class="bi bi-geo-alt-fill"></i> Khoảng cách: ' + km + ' km — Phí di chuyển: ' + fmtMoney(fee) + '</span>';
                 }
-            })
-            .finally(function () {
-                if (btn) { btn.disabled = false; btn.innerHTML = '<i class="bi bi-geo-alt"></i> Đo khoảng cách'; }
-            });
+            }
+            updateSummary();
+        } catch (err) {
+            if (distBox) {
+                distBox.innerHTML = '<span style="color:var(--red)"><i class="bi bi-exclamation-triangle-fill"></i> ' + escHtml((err && err.message) || 'Không thể đo tự động') + ' — Có thể tự nhập phí di chuyển bên dưới.</span>';
+            }
+        } finally {
+            if (btn) { btn.disabled = false; btn.innerHTML = '<i class="bi bi-geo-alt"></i> Đo khoảng cách'; }
+        }
     }
 
     // ─── DATE & SLOTS ───────────────────────────────────────────────
@@ -573,6 +1059,9 @@
         if ($('mb-quan')) { $('mb-quan').innerHTML = '<option value="">-- Quận/Huyện --</option>'; $('mb-quan').disabled = true; }
         if ($('mb-phuong')) { $('mb-phuong').innerHTML = '<option value="">-- Phường/Xã --</option>'; $('mb-phuong').disabled = true; }
         if ($('mb-dist-result')) $('mb-dist-result').style.display = 'none';
+        hideAddrHint();
+        state.lastAutoGeocode = null;
+        state.userTouchedDistrictOrWard = false;
         if ($('mb-travel-fee')) $('mb-travel-fee').value = '0';
         if ($('mb-note')) $('mb-note').value = '';
         if ($('mb-pay-method')) $('mb-pay-method').value = 'Tiền mặt tại studio';
@@ -731,34 +1220,61 @@
 
             if ($('mb-tinh')) {
                 $('mb-tinh').addEventListener('change', function () {
+                    state.lastAutoGeocode = null;
+                    state.userTouchedDistrictOrWard = false;
+                    hideAddrHint();
                     loadDistricts(this.value).then(updateSummary);
                 });
             }
             if ($('mb-quan')) {
                 $('mb-quan').addEventListener('change', function () {
+                    state.lastAutoGeocode = null;
+                    state.userTouchedDistrictOrWard = true;
+                    hideAddrHint();
                     var pCode = $('mb-tinh') ? $('mb-tinh').value : '';
                     loadWards(pCode, this.value).then(updateSummary);
                 });
             }
-            if ($('mb-phuong')) $('mb-phuong').addEventListener('change', updateSummary);
+            if ($('mb-phuong')) {
+                $('mb-phuong').addEventListener('change', function () {
+                    state.lastAutoGeocode = null;
+                    state.userTouchedDistrictOrWard = true;
+                    hideAddrHint();
+                    updateSummary();
+                });
+            }
 
             if ($('mb-sonha')) {
+                $('mb-sonha').addEventListener('keydown', function (e) {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        calculateOutdoorDistance();
+                    }
+                });
                 $('mb-sonha').addEventListener('input', function () {
+                    state.lastAutoGeocode = null;
+                    state.userTouchedDistrictOrWard = false;
                     updateSummary();
                     var raw = this.value.trim();
                     if (state.autoFillTimer) clearTimeout(state.autoFillTimer);
-                    if (!raw) return;
+                    if (!raw) {
+                        hideAddrHint();
+                        return;
+                    }
                     state.autoFillTimer = setTimeout(function () {
                         ensureProvincesLoaded().then(function () {
-                            var p = detectProvinceInAddress(raw);
-                            if (p && $('mb-tinh') && String($('mb-tinh').value) !== String(p.code)) {
-                                $('mb-tinh').value = String(p.code);
-                                loadDistricts(p.code).then(updateSummary);
+                            var parsed = parseAddressFromInput(raw);
+                            var hasTinh = !!($('mb-tinh') && $('mb-tinh').value);
+                            if (parsed.detectedProvince || hasTinh || raw.length >= 10) {
+                                autoFillComboboxesFromInput(raw);
+                            } else {
+                                hideAddrHint();
                             }
                         });
-                    }, 500);
+                    }, 700);
                 });
             }
+            ensureProvincesLoaded();
             if ($('mb-btn-calc-dist')) $('mb-btn-calc-dist').addEventListener('click', calculateOutdoorDistance);
             if ($('mb-travel-fee')) {
                 $('mb-travel-fee').addEventListener('input', function () {
