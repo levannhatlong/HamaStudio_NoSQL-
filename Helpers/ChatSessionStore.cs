@@ -15,6 +15,7 @@ namespace HamaStudio.Helpers
         public string Text { get; set; }
         public string Timestamp { get; set; }
         public DateTime CreatedAt { get; set; }
+        public string ExternalMessageId { get; set; }
         public bool NeedsAdminContact { get; set; }
         public AdminContactInfo ContactInfo { get; set; }
         public List<ChatQuickLink> QuickLinks { get; set; }
@@ -24,6 +25,9 @@ namespace HamaStudio.Helpers
     public class ChatConversation
     {
         public string ConversationId { get; set; }
+        public string Channel { get; set; } = "web"; // "web" | "facebook"
+        public string ChannelAccountId { get; set; } = "";
+        public string ExternalUserId { get; set; } = "";
         public int? UserId { get; set; }
         public string CustomerName { get; set; }
         public string CustomerUsername { get; set; }
@@ -31,6 +35,7 @@ namespace HamaStudio.Helpers
         public string AssignedAdminName { get; set; }
         public bool NeedsAdminAttention { get; set; }
         public int UnreadByAdminCount { get; set; }
+        public string LastDeliveryError { get; set; } = "";
         public DateTime CreatedAt { get; set; }
         public DateTime LastActivityAt { get; set; }
         public List<ChatMessageRecord> Messages { get; set; } = new List<ChatMessageRecord>();
@@ -132,6 +137,49 @@ namespace HamaStudio.Helpers
             return conv;
         }
 
+        public static ChatConversation GetOrCreateFacebookConversation(string pageId, string psid, string displayName = null)
+        {
+            string cleanPageId = (pageId ?? "").Trim();
+            string cleanPsid = (psid ?? "").Trim();
+            string convId = "fb_" + cleanPageId + "_" + cleanPsid;
+            string tail = cleanPsid.Length > 4 ? cleanPsid.Substring(cleanPsid.Length - 4) : cleanPsid;
+            string fallbackName = "Facebook #" + tail;
+
+            var conv = _conversations.GetOrAdd(convId, id => new ChatConversation
+            {
+                ConversationId = id,
+                Channel = "facebook",
+                ChannelAccountId = cleanPageId,
+                ExternalUserId = cleanPsid,
+                CustomerName = !string.IsNullOrWhiteSpace(displayName) ? displayName.Trim() : fallbackName,
+                CustomerUsername = "Messenger",
+                CreatedAt = DateTime.Now,
+                LastActivityAt = DateTime.Now
+            });
+
+            lock (conv)
+            {
+                conv.Channel = "facebook";
+                conv.ChannelAccountId = cleanPageId;
+                conv.ExternalUserId = cleanPsid;
+                if (!string.IsNullOrWhiteSpace(displayName))
+                {
+                    conv.CustomerName = displayName.Trim();
+                }
+            }
+
+            return conv;
+        }
+
+        public static bool HasExternalMessageId(ChatConversation conv, string externalMessageId)
+        {
+            if (conv == null || string.IsNullOrWhiteSpace(externalMessageId)) return false;
+            lock (conv)
+            {
+                return conv.Messages.Any(m => string.Equals(m.ExternalMessageId, externalMessageId, StringComparison.Ordinal));
+            }
+        }
+
         public static ChatConversation GetById(string conversationId)
         {
             if (string.IsNullOrWhiteSpace(conversationId)) return null;
@@ -147,7 +195,8 @@ namespace HamaStudio.Helpers
             bool needsAdminContact = false,
             AdminContactInfo contactInfo = null,
             List<ChatQuickLink> quickLinks = null,
-            ChatBookingProposal bookingProposal = null)
+            ChatBookingProposal bookingProposal = null,
+            string externalMessageId = null)
         {
             if (conv == null) return null;
 
@@ -160,6 +209,7 @@ namespace HamaStudio.Helpers
                 Text = text,
                 CreatedAt = now,
                 Timestamp = now.ToString("HH:mm"),
+                ExternalMessageId = externalMessageId,
                 NeedsAdminContact = needsAdminContact,
                 ContactInfo = contactInfo,
                 QuickLinks = quickLinks,
@@ -235,6 +285,9 @@ namespace HamaStudio.Helpers
                     list.Add(new
                     {
                         c.ConversationId,
+                        c.Channel,
+                        c.ChannelAccountId,
+                        c.ExternalUserId,
                         c.UserId,
                         c.CustomerName,
                         c.CustomerUsername,
@@ -242,6 +295,7 @@ namespace HamaStudio.Helpers
                         c.AssignedAdminName,
                         c.NeedsAdminAttention,
                         c.UnreadByAdminCount,
+                        c.LastDeliveryError,
                         MessageCount = c.Messages.Count,
                         LastMessagePreview = preview,
                         LastSender = lastMsg != null ? lastMsg.Sender : "",
@@ -264,12 +318,16 @@ namespace HamaStudio.Helpers
                 return new
                 {
                     conv.ConversationId,
+                    conv.Channel,
+                    conv.ChannelAccountId,
+                    conv.ExternalUserId,
                     conv.UserId,
                     conv.CustomerName,
                     conv.CustomerUsername,
                     conv.IsAdminTakeover,
                     conv.AssignedAdminName,
                     conv.NeedsAdminAttention,
+                    conv.LastDeliveryError,
                     Messages = conv.Messages.Select(m => new
                     {
                         m.Id,

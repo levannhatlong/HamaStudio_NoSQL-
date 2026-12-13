@@ -180,12 +180,14 @@
     <Compile Include="Controllers\HomeController.cs" />
     <Compile Include="Controllers\AdminController.cs" />
     <Compile Include="Controllers\ChatController.cs" />
+    <Compile Include="Controllers\MetaWebhookController.cs" />
     <Compile Include="Controllers\TestConnect.cs" />
     <Compile Include="Helpers\BlockAdminAttribute.cs" />
     <Compile Include="Helpers\ChatAiService.cs" />
     <Compile Include="Helpers\ChatSessionStore.cs" />
     <Compile Include="Helpers\EmailHelper.cs" />
     <Compile Include="Helpers\EnvConfig.cs" />
+    <Compile Include="Helpers\MetaFacebookService.cs" />
     <Compile Include="Helpers\MongoDBContext.cs" />
     <Compile Include="Helpers\PhoneValidator.cs" />
     <Compile Include="Global.asax.cs">
@@ -197,6 +199,7 @@
     <Compile Include="Models\DatLich.cs" />
     <Compile Include="Models\DichVu.cs" />
     <Compile Include="Models\DichVuBoSung.cs" />
+    <Compile Include="Models\FacebookChannelAccount.cs" />
     <Compile Include="Models\KhachHang.cs" />
     <Compile Include="Models\LichChup.cs" />
     <Compile Include="Models\LienHe.cs" />
@@ -268,6 +271,8 @@
     <Content Include="Content\admin.css" />
     <Content Include="Content\theme.css" />
     <Content Include="Scripts\admin.js" />
+    <Content Include="Scripts\admin-facebook.js" />
+    <Content Include="Scripts\admin-manual-booking.js" />
     <Content Include="Scripts\i18n.js" />
     <Content Include="Views\Booking\PayRemaining.cshtml" />
   </ItemGroup>
