@@ -183,6 +183,7 @@
     <Compile Include="Controllers\TestConnect.cs" />
     <Compile Include="Helpers\BlockAdminAttribute.cs" />
     <Compile Include="Helpers\ChatAiService.cs" />
+    <Compile Include="Helpers\ChatSessionStore.cs" />
     <Compile Include="Helpers\EmailHelper.cs" />
     <Compile Include="Helpers\EnvConfig.cs" />
     <Compile Include="Helpers\MongoDBContext.cs" />

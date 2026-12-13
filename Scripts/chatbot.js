@@ -1,5 +1,6 @@
 /* =========================================================
    HAMA STUDIO — AI CHATBOT WIDGET SCRIPT
+   Hỗ trợ lưu lịch sử tạm tới khi đăng xuất & nhận tin nhắn Admin real-time
    ========================================================= */
 (function () {
     'use strict';
@@ -77,6 +78,7 @@
     document.addEventListener('DOMContentLoaded', function () {
         var dialog = document.getElementById('hamaChatDialog');
         var fab = document.getElementById('hamaChatFab');
+        var fabBadge = document.getElementById('hamaChatFabBadge');
         var closeBtn = document.getElementById('hamaChatCloseBtn');
         var resetBtn = document.getElementById('hamaChatResetBtn');
         var bodyEl = document.getElementById('hamaChatBody');
@@ -93,6 +95,12 @@
         var isSending = false;
         var suggestionsLoaded = false;
         var defaultSuggestions = [];
+        var aiBaseLabel = 'Trợ lý Hama • Trực tuyến';
+        var lastMessageId = 0;
+        var renderedIds = {};
+        var isAdminTakeover = false;
+        var unreadWhenClosed = 0;
+        var pollTimer = null;
 
         function scrollToBottom() {
             bodyEl.scrollTop = bodyEl.scrollHeight;
@@ -106,15 +114,48 @@
             }
         }
 
+        function updateUnreadBadge() {
+            if (!fabBadge) return;
+            if (unreadWhenClosed > 0 && !isDialogOpen()) {
+                fabBadge.textContent = unreadWhenClosed > 9 ? '9+' : String(unreadWhenClosed);
+                fabBadge.style.display = 'inline-flex';
+            } else {
+                fabBadge.style.display = 'none';
+            }
+        }
+
+        function updateHeaderStatus(takeover, adminName) {
+            isAdminTakeover = !!takeover;
+            if (!engineLabel) return;
+            if (isAdminTakeover) {
+                engineLabel.textContent = (adminName ? ('Admin ' + adminName) : 'Admin Hama') + ' • Hỗ trợ trực tiếp';
+            } else {
+                engineLabel.textContent = aiBaseLabel;
+            }
+        }
+
         function syncFabVisibility(isOpen) {
             fab.classList.toggle('is-hidden', !!isOpen);
             if (isOpen) {
                 fab.setAttribute('aria-hidden', 'true');
                 fab.setAttribute('tabindex', '-1');
+                unreadWhenClosed = 0;
+                updateUnreadBadge();
             } else {
                 fab.removeAttribute('aria-hidden');
                 fab.removeAttribute('tabindex');
             }
+        }
+
+        function startPolling() {
+            if (pollTimer) return;
+            pollTimer = setInterval(function () {
+                if (isSending) return;
+                // Poll liên tục khi khung chat mở hoặc đã có hội thoại (nhận tin Admin khi thu gọn)
+                if (isDialogOpen() || lastMessageId > 0) {
+                    fetchHistory(false);
+                }
+            }, 2500);
         }
 
         function openChat() {
@@ -130,6 +171,8 @@
             if (!suggestionsLoaded) {
                 loadSuggestions();
             }
+            fetchHistory(false);
+            startPolling();
             setTimeout(function () {
                 if (inputEl) inputEl.focus();
                 scrollToBottom();
@@ -221,9 +264,10 @@
         function appendWelcomeMessage() {
             bodyEl.innerHTML = '';
             appendBotMessage(
-                'Xin chào! Tôi là **Trợ lý AI của Hama Studio**.\nTôi có thể giúp bạn tra cứu **bảng giá gói chụp**, **đặc quyền**, **dịch vụ bổ sung**, **lịch trống** hoặc **lên lịch chụp nhanh** ngay tại đây!\nMẹo đặt lịch nhanh: nhắn **tên gói + ngày + giờ + địa chỉ** (VD: *kỷ yếu + 25/12/2026 + 14h + 123 Võ Nguyên Giáp, Đà Nẵng*).',
+                'Xin chào! Tôi là **Trợ lý AI của Hama Studio**.\nTôi có thể giúp bạn tra cứu **bảng giá gói chụp**, **đặc quyền**, **dịch vụ bổ sung**, **lịch trống** hoặc **lên lịch chụp nhanh** ngay tại đây!\nMẹo đặt lịch nhanh: nhắn **tên gói + ngày + giờ + địa chỉ** (VD: *doanh nhân, ngày mai, 10h, chụp tại studio*).',
                 [],
                 false,
+                null,
                 null,
                 null
             );
@@ -237,10 +281,11 @@
                     if (data && data.success) {
                         defaultSuggestions = data.suggestions || [];
                         renderSuggestions(defaultSuggestions);
-                        if (engineLabel) {
-                            engineLabel.textContent = data.aiEngine === 'gemini'
-                                ? 'AI Gemini • Trực tuyến'
-                                : 'Trợ lý Hama • Trực tuyến';
+                        aiBaseLabel = data.aiEngine === 'gemini'
+                            ? 'AI Gemini • Trực tuyến'
+                            : 'Trợ lý Hama • Trực tuyến';
+                        if (!isAdminTakeover && engineLabel) {
+                            engineLabel.textContent = aiBaseLabel;
                         }
                     }
                 })
@@ -254,13 +299,63 @@
                 });
         }
 
-        function appendUserMessage(text) {
+        function appendUserMessage(text, timestamp, msgId) {
+            if (msgId && renderedIds[msgId]) return;
+            if (msgId) renderedIds[msgId] = true;
+
             var wrap = document.createElement('div');
             wrap.className = 'hama-chat-msg user';
             var bubble = document.createElement('div');
             bubble.className = 'hama-chat-bubble';
             bubble.textContent = text;
             wrap.appendChild(bubble);
+            if (timestamp) {
+                var t = document.createElement('span');
+                t.className = 'hama-chat-time';
+                t.textContent = timestamp;
+                wrap.appendChild(t);
+            }
+            bodyEl.appendChild(wrap);
+            scrollToBottom();
+        }
+
+        function appendSystemNotice(text, msgId) {
+            if (msgId && renderedIds[msgId]) return;
+            if (msgId) renderedIds[msgId] = true;
+
+            var wrap = document.createElement('div');
+            wrap.className = 'hama-chat-msg system';
+            var pill = document.createElement('div');
+            pill.className = 'hama-chat-system-pill';
+            pill.innerHTML = '<i class="bi bi-info-circle me-1"></i>' + escapeHtml(text);
+            wrap.appendChild(pill);
+            bodyEl.appendChild(wrap);
+            scrollToBottom();
+        }
+
+        function appendAdminMessage(text, senderName, timestamp, msgId) {
+            if (msgId && renderedIds[msgId]) return;
+            if (msgId) renderedIds[msgId] = true;
+
+            var wrap = document.createElement('div');
+            wrap.className = 'hama-chat-msg admin';
+
+            var tag = document.createElement('div');
+            tag.className = 'hama-chat-sender-tag';
+            tag.innerHTML = '<i class="bi bi-headset"></i> ' + escapeHtml(senderName || 'Admin Hama Studio');
+            wrap.appendChild(tag);
+
+            var bubble = document.createElement('div');
+            bubble.className = 'hama-chat-bubble';
+            bubble.innerHTML = formatBotMarkdown(text);
+            wrap.appendChild(bubble);
+
+            if (timestamp) {
+                var t = document.createElement('span');
+                t.className = 'hama-chat-time';
+                t.textContent = timestamp;
+                wrap.appendChild(t);
+            }
             bodyEl.appendChild(wrap);
             scrollToBottom();
         }
@@ -286,6 +381,7 @@
                 if (res && res.success) {
                     confirmBtn.classList.add('is-confirmed');
                     confirmBtn.innerHTML = '<i class="bi bi-check-circle-fill"></i> Đã xác nhận';
+                    if (res.messageId && res.messageId > lastMessageId) lastMessageId = res.messageId;
                     appendBotMessage(
                         res.message || 'Đặt lịch thành công!',
                         [
@@ -294,7 +390,8 @@
                         ],
                         false,
                         null,
-                        null
+                        null,
+                        res.messageId
                     );
                 } else if (res && res.requiresLogin) {
                     confirmBtn.disabled = false;
@@ -307,18 +404,19 @@
                         ],
                         false,
                         null,
+                        null,
                         null
                     );
                 } else {
                     confirmBtn.disabled = false;
                     confirmBtn.innerHTML = origHtml;
-                    appendBotMessage((res && res.message) ? res.message : 'Không thể xác nhận lịch lúc này. Bạn vui lòng thử lại hoặc bấm Chỉnh sửa lịch.', [], false, null, null);
+                    appendBotMessage((res && res.message) ? res.message : 'Không thể xác nhận lịch lúc này. Bạn vui lòng thử lại hoặc bấm Chỉnh sửa lịch.', [], false, null, null, null);
                 }
             })
             .catch(function () {
                 confirmBtn.disabled = false;
                 confirmBtn.innerHTML = origHtml;
-                appendBotMessage('Có lỗi kết nối khi xác nhận lịch. Bạn hãy thử lại hoặc bấm Chỉnh sửa lịch nhé!', [], false, null, null);
+                appendBotMessage('Có lỗi kết nối khi xác nhận lịch. Bạn hãy thử lại hoặc bấm Chỉnh sửa lịch nhé!', [], false, null, null, null);
             });
         }
 
@@ -382,7 +480,10 @@
             return card;
         }
 
-        function appendBotMessage(text, quickLinks, needsAdminContact, contactInfo, bookingProposal) {
+        function appendBotMessage(text, quickLinks, needsAdminContact, contactInfo, bookingProposal, msgId, timestamp) {
+            if (msgId && renderedIds[msgId]) return;
+            if (msgId) renderedIds[msgId] = true;
+
             var wrap = document.createElement('div');
             wrap.className = 'hama-chat-msg bot';
 
@@ -428,8 +529,66 @@
                 }
             }
 
+            if (timestamp) {
+                var t = document.createElement('span');
+                t.className = 'hama-chat-time';
+                t.textContent = timestamp;
+                wrap.appendChild(t);
+            }
+
             bodyEl.appendChild(wrap);
             scrollToBottom();
+        }
+
+        function renderHistoryMessages(messages, isInitialLoad) {
+            if (!messages || !messages.length) return;
+            var addedNonUser = 0;
+
+            messages.forEach(function (m) {
+                if (m.Id && m.Id > lastMessageId) {
+                    lastMessageId = m.Id;
+                }
+                if (renderedIds[m.Id]) return;
+
+                if (m.Sender === 'user') {
+                    appendUserMessage(m.Text, m.Timestamp, m.Id);
+                } else if (m.Sender === 'admin') {
+                    appendAdminMessage(m.Text, m.SenderName, m.Timestamp, m.Id);
+                    addedNonUser++;
+                } else if (m.Sender === 'system') {
+                    appendSystemNotice(m.Text, m.Id);
+                } else {
+                    appendBotMessage(m.Text, m.QuickLinks || [], !!m.NeedsAdminContact, m.ContactInfo || null, m.BookingProposal || null, m.Id, m.Timestamp);
+                    addedNonUser++;
+                }
+            });
+
+            if (isInitialLoad && messages.length > 0 && suggBox) {
+                suggBox.classList.add('collapsed');
+                if (toggleSuggBtn) {
+                    toggleSuggBtn.classList.remove('active');
+                    toggleSuggBtn.setAttribute('aria-expanded', 'false');
+                }
+            }
+
+            if (!isInitialLoad && addedNonUser > 0 && !isDialogOpen()) {
+                unreadWhenClosed += addedNonUser;
+                updateUnreadBadge();
+            }
+        }
+
+        function fetchHistory(isInitialLoad) {
+            fetch('/Chat/History?afterId=' + lastMessageId)
+                .then(function (r) { return r.json(); })
+                .then(function (data) {
+                    if (!data || !data.success) return;
+                    updateHeaderStatus(data.isAdminTakeover, data.assignedAdminName);
+                    if (data.messages && data.messages.length > 0) {
+                        renderHistoryMessages(data.messages, isInitialLoad);
+                        startPolling();
+                    }
+                })
+                .catch(function () { });
         }
 
         function appendTyping() {
@@ -462,8 +621,10 @@
                 }
             }
 
-            appendUserMessage(q);
-            appendTyping();
+            appendUserMessage(q, null, null);
+            if (!isAdminTakeover) {
+                appendTyping();
+            }
 
             var currentLang = 'vi';
             try {
@@ -484,16 +645,34 @@
                 if (sendBtn) sendBtn.disabled = false;
 
                 if (res && res.success) {
+                    if (res.userMessageId) {
+                        renderedIds[res.userMessageId] = true;
+                        if (res.userMessageId > lastMessageId) lastMessageId = res.userMessageId;
+                    }
+                    startPolling();
+
+                    if (res.handledByAdmin) {
+                        updateHeaderStatus(true, res.assignedAdminName);
+                        return;
+                    }
+
+                    updateHeaderStatus(false, '');
+                    if (res.replyMessageId && res.replyMessageId > lastMessageId) {
+                        lastMessageId = res.replyMessageId;
+                    }
+
                     appendBotMessage(
                         res.reply,
                         res.quickLinks || [],
                         !!res.needsAdminContact,
                         res.contactInfo || null,
-                        res.bookingProposal || null
+                        res.bookingProposal || null,
+                        res.replyMessageId,
+                        res.replyTimestamp
                     );
+
                     if (res.followUpSuggestions && res.followUpSuggestions.length > 0) {
                         renderSuggestions(res.followUpSuggestions);
-                        // Nếu AI đưa gợi ý chọn gói/giờ cho luồng đặt lịch, mở thanh gợi ý ra để khách bấm nhanh 1 chạm!
                         if (suggBox && (res.bookingProposal == null || !res.bookingProposal.IsSlotAvailable)) {
                             suggBox.classList.remove('collapsed');
                             if (toggleSuggBtn) {
@@ -503,7 +682,7 @@
                         }
                     }
                 } else {
-                    appendBotMessage((res && res.message) ? res.message : 'Xin lỗi, tôi chưa nhận được câu trả lời. Bạn vui lòng thử lại nhé!', [], false, null, null);
+                    appendBotMessage((res && res.message) ? res.message : 'Xin lỗi, tôi chưa nhận được câu trả lời. Bạn vui lòng thử lại nhé!', [], false, null, null, null);
                 }
             })
             .catch(function () {
@@ -517,7 +696,7 @@
                     Address: '123 Võ Nguyên Giáp, Quận Ngũ Hành Sơn, Đà Nẵng',
                     Hours: '08:00 - 21:00 (Hằng ngày)',
                     ContactPageUrl: '/Home/About#contact-section'
-                }, null);
+                }, null, null);
             });
         }
 
@@ -529,6 +708,9 @@
         if (resetBtn) {
             resetBtn.addEventListener('click', function () {
                 fetch('/Chat/Reset', { method: 'POST' }).catch(function () { });
+                lastMessageId = 0;
+                renderedIds = {};
+                updateHeaderStatus(false, '');
                 appendWelcomeMessage();
                 renderSuggestions(defaultSuggestions);
                 if (suggBox) {
@@ -541,6 +723,8 @@
             });
         }
 
+        // Khởi tạo lời chào và tự khôi phục lịch sử chat tạm từ server nếu có
         appendWelcomeMessage();
+        fetchHistory(true);
     });
 })();

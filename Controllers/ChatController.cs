@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Web.Mvc;
 using HamaStudio.Helpers;
@@ -32,6 +34,60 @@ namespace HamaStudio.Controllers
             }, JsonRequestBehavior.AllowGet);
         }
 
+        [HttpGet]
+        public JsonResult History(long afterId = 0)
+        {
+            string convId = Session["HamaChatConvId"] as string;
+            bool isLoggedInCustomer = Session["UserId"] != null && !(Session["IsAdmin"] is bool f && f);
+            if (isLoggedInCustomer)
+            {
+                convId = ChatSessionStore.ResolveConversationId(Session);
+            }
+
+            var conv = !string.IsNullOrEmpty(convId) ? ChatSessionStore.GetById(convId) : null;
+            if (conv == null)
+            {
+                return Json(new
+                {
+                    success = true,
+                    hasHistory = false,
+                    isAdminTakeover = false,
+                    assignedAdminName = "",
+                    messages = new object[0]
+                }, JsonRequestBehavior.AllowGet);
+            }
+
+            var newMessages = ChatSessionStore.GetMessagesAfter(conv, afterId);
+            bool isTakeover;
+            string adminName;
+            lock (conv)
+            {
+                isTakeover = conv.IsAdminTakeover;
+                adminName = conv.AssignedAdminName ?? "";
+            }
+
+            return Json(new
+            {
+                success = true,
+                hasHistory = true,
+                conversationId = conv.ConversationId,
+                isAdminTakeover = isTakeover,
+                assignedAdminName = adminName,
+                messages = newMessages.Select(m => new
+                {
+                    m.Id,
+                    m.Sender,
+                    m.SenderName,
+                    m.Text,
+                    m.Timestamp,
+                    m.NeedsAdminContact,
+                    m.ContactInfo,
+                    m.QuickLinks,
+                    m.BookingProposal
+                }).ToList()
+            }, JsonRequestBehavior.AllowGet);
+        }
+
         [HttpPost]
         public async Task<JsonResult> Ask(string message, string lang)
         {
@@ -44,6 +100,30 @@ namespace HamaStudio.Controllers
             if (cleanMessage.Length > 1000)
             {
                 cleanMessage = cleanMessage.Substring(0, 1000);
+            }
+
+            var conv = ChatSessionStore.GetOrCreate(Session);
+            var userMsg = ChatSessionStore.AppendMessage(conv, "user", conv.CustomerName, cleanMessage);
+
+            // Nếu Admin đang can thiệp trả lời thủ công -> KHÔNG cho AI tự động ngắt lời
+            bool isAdminTakeover;
+            string assignedAdmin;
+            lock (conv)
+            {
+                isAdminTakeover = conv.IsAdminTakeover;
+                assignedAdmin = conv.AssignedAdminName ?? "Admin Hama Studio";
+            }
+
+            if (isAdminTakeover)
+            {
+                return Json(new
+                {
+                    success = true,
+                    handledByAdmin = true,
+                    isAdminTakeover = true,
+                    assignedAdminName = assignedAdmin,
+                    userMessageId = userMsg != null ? userMsg.Id : 0
+                });
             }
 
             try
@@ -67,9 +147,24 @@ namespace HamaStudio.Controllers
                         Session.Remove(SessionDraftKey);
                 }
 
+                var aiMsg = ChatSessionStore.AppendMessage(
+                    conv,
+                    "ai",
+                    "Trợ lý AI Hama",
+                    result.Reply,
+                    result.NeedsAdminContact,
+                    result.ContactInfo,
+                    result.QuickLinks,
+                    result.BookingProposal);
+
                 return Json(new
                 {
                     success = true,
+                    handledByAdmin = false,
+                    isAdminTakeover = false,
+                    userMessageId = userMsg != null ? userMsg.Id : 0,
+                    replyMessageId = aiMsg != null ? aiMsg.Id : 0,
+                    replyTimestamp = aiMsg != null ? aiMsg.Timestamp : DateTime.Now.ToString("HH:mm"),
                     reply = result.Reply,
                     poweredBy = result.PoweredBy,
                     needsAdminContact = result.NeedsAdminContact,
@@ -82,14 +177,26 @@ namespace HamaStudio.Controllers
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine("ChatController.Ask Error: " + ex.Message);
+                var fallbackContact = ChatAiService.GetPublicContactInfo();
+                var fallbackLinks = new List<ChatQuickLink>
+                {
+                    new ChatQuickLink { Label = "Mở trang Liên hệ", Url = "/Home/About#contact-section" }
+                };
+                string fallbackText = "Hiện tại trợ lý AI đang bận. Bạn vui lòng liên hệ trực tiếp Admin Hama Studio để được hỗ trợ ngay nhé!";
+                var aiMsg = ChatSessionStore.AppendMessage(conv, "ai", "Trợ lý AI Hama", fallbackText, true, fallbackContact, fallbackLinks, null);
+
                 return Json(new
                 {
                     success = true,
-                    reply = "Hiện tại trợ lý AI đang bận. Bạn vui lòng liên hệ trực tiếp Admin Hama Studio để được hỗ trợ ngay nhé!",
+                    handledByAdmin = false,
+                    isAdminTakeover = false,
+                    userMessageId = userMsg != null ? userMsg.Id : 0,
+                    replyMessageId = aiMsg != null ? aiMsg.Id : 0,
+                    reply = fallbackText,
                     poweredBy = "fallback",
                     needsAdminContact = true,
-                    contactInfo = ChatAiService.GetPublicContactInfo(),
-                    quickLinks = new[] { new { Label = "Mở trang Liên hệ", Url = "/Home/About#contact-section" } },
+                    contactInfo = fallbackContact,
+                    quickLinks = fallbackLinks,
                     followUpSuggestions = new string[0]
                 });
             }
@@ -143,7 +250,6 @@ namespace HamaStudio.Controllers
                 return Json(new { success = false, message = "Vui lòng cung cấp địa chỉ chụp." });
             }
 
-            // Kiểm tra lại slot trống thực tế trong MongoDB trước khi lưu
             var check = ChatAiService.BuildBookingProposal(_db, svc, parsedDate, cleanSlot, cleanAddress, true);
             if (!check.IsSlotAvailable)
             {
@@ -178,7 +284,15 @@ namespace HamaStudio.Controllers
                 _db.DatLiches.InsertOne(datLich);
                 Session.Remove(SessionDraftKey);
 
-                // Gửi email xác nhận tự động nếu SMTP đã được cấu hình
+                string confirmText = $"Đặt lịch thành công! Mã đơn của bạn là **#HM{datLich.MaDatLich:D4}** ({svc.TenDichVu} — {parsedDate:dd/MM/yyyy} lúc {cleanSlot}). Bạn có thể thanh toán ngay hoặc quản lý đơn trong **Lịch đã đặt**.";
+                var links = new List<ChatQuickLink>
+                {
+                    new ChatQuickLink { Label = "Thanh toán ngay", Url = "/Booking/PayRemaining/" + datLich.MaDatLich },
+                    new ChatQuickLink { Label = "Xem lịch đã đặt", Url = "/Booking/MyBookings" }
+                };
+                var conv = ChatSessionStore.GetOrCreate(Session);
+                var savedMsg = ChatSessionStore.AppendMessage(conv, "ai", "Trợ lý AI Hama", confirmText, false, null, links, null);
+
                 try
                 {
                     var kh = _db.KhachHangs.Find(k => k.MaKhachHang == userId).FirstOrDefault();
@@ -204,9 +318,10 @@ namespace HamaStudio.Controllers
                 {
                     success = true,
                     maDatLich = datLich.MaDatLich,
+                    messageId = savedMsg != null ? savedMsg.Id : 0,
                     myBookingsUrl = "/Booking/MyBookings",
                     payUrl = "/Booking/PayRemaining/" + datLich.MaDatLich,
-                    message = $"Đặt lịch thành công! Mã đơn của bạn là **#HM{datLich.MaDatLich:D4}** ({svc.TenDichVu} — {parsedDate:dd/MM/yyyy} lúc {cleanSlot}). Bạn có thể thanh toán ngay hoặc quản lý đơn trong **Lịch đã đặt**."
+                    message = confirmText
                 });
             }
             catch (Exception ex)
@@ -218,6 +333,7 @@ namespace HamaStudio.Controllers
         [HttpPost]
         public JsonResult Reset()
         {
+            ChatSessionStore.ClearForSession(Session);
             Session.Remove(SessionInteractionKey);
             Session.Remove(SessionDraftKey);
             return Json(new { success = true });

@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Admin — Hama Studio</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
-    <link rel="stylesheet" href="~/Content/admin.css?v=2" />
+    <link rel="stylesheet" href="~/Content/admin.css?v=4" />
 </head>
 <body class="admin-body">
     <!-- SIDEBAR -->
@@ -17,11 +17,13 @@
             <div class="nav-item" data-sec="booking-pending" onclick="switchSection('booking-pending')"><i class="bi bi-clock"></i><span>Lịch chờ xác nhận</span></div>
             <div class="nav-item" data-sec="booking-confirmed" onclick="switchSection('booking-confirmed')"><i class="bi bi-calendar-check"></i><span>Lịch đã xác nhận</span></div>
             <div class="nav-item" data-sec="history" onclick="switchSection('history')"><i class="bi bi-check2-circle"></i><span>Lịch sử hoàn thành</span></div>
+            <div class="nav-item" data-sec="manual-booking" onclick="switchSection('manual-booking')"><i class="bi bi-calendar-plus"></i><span>Nhập lịch thủ công</span></div>
             <div class="nav-item" data-sec="customers" onclick="switchSection('customers')"><i class="bi bi-people"></i><span>Khách hàng</span></div>
             <div class="nav-item" data-sec="services" onclick="switchSection('services')"><i class="bi bi-camera"></i><span>Dịch vụ</span></div>
             <div class="nav-item" data-sec="portfolio" onclick="switchSection('portfolio')"><i class="bi bi-images"></i><span>Portfolio</span></div>
             <div class="nav-item" data-sec="addons" onclick="switchSection('addons')"><i class="bi bi-plus-circle"></i><span>Dịch vụ bổ sung</span></div>
             <div class="nav-item" data-sec="contacts" onclick="switchSection('contacts')"><i class="bi bi-envelope"></i><span>Liên hệ</span></div>
+            <div class="nav-item" data-sec="chatbox" onclick="switchSection('chatbox')"><i class="bi bi-chat-dots"></i><span>Chat box</span><span id="nav-chat-badge" class="nav-badge" style="display:none">0</span></div>
         </nav>
         <div class="sidebar-footer">&copy; 2026 Hama Studio</div>
     </aside>
@@ -90,6 +92,7 @@
                     <div class="filter-bar" style="margin-bottom:0">
                         <input class="search-input" id="search-pending" placeholder="Tìm khách hàng, dịch vụ..." />
                         <button class="btn btn-sm" onclick="doSearch('tbl-pending','search-pending')"><i class="bi bi-search"></i> Tìm</button>
+                        <button class="btn btn-primary btn-sm" onclick="switchSection('manual-booking')"><i class="bi bi-calendar-plus"></i> Nhập lịch thủ công</button>
                     </div>
                 </div>
                 <div class="table-wrap" tabindex="0" role="region" aria-label="Lịch chờ xác nhận"><table class="data-table booking-table"><thead><tr><th>ID</th><th>Khách hàng</th><th>SĐT</th><th>Dịch vụ</th><th>Ngày chụp</th><th>Khung giờ</th><th>Địa điểm</th><th>Tổng tiền</th><th>Đã cọc</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody id="tbl-pending"></tbody></table></div>
@@ -102,6 +105,7 @@
                     <div class="filter-bar" style="margin-bottom:0">
                         <input class="search-input" id="search-confirmed" placeholder="Tìm khách hàng, dịch vụ..." />
                         <button class="btn btn-sm" onclick="doSearch('tbl-confirmed','search-confirmed')"><i class="bi bi-search"></i> Tìm</button>
+                        <button class="btn btn-primary btn-sm" onclick="switchSection('manual-booking')"><i class="bi bi-calendar-plus"></i> Nhập lịch thủ công</button>
                     </div>
                 </div>
                 <div class="table-wrap" tabindex="0" role="region" aria-label="Lịch đã xác nhận"><table class="data-table booking-table"><thead><tr><th>ID</th><th>Khách hàng</th><th>SĐT</th><th>Dịch vụ</th><th>Ngày chụp</th><th>Khung giờ</th><th>Địa điểm</th><th>Tổng tiền</th><th>Đã cọc</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody id="tbl-confirmed"></tbody></table></div>
@@ -117,6 +121,235 @@
                     </div>
                 </div>
                 <div class="table-wrap" tabindex="0" role="region" aria-label="Lịch sử hoàn thành"><table class="data-table booking-table"><thead><tr><th>ID</th><th>Khách hàng</th><th>SĐT</th><th>Dịch vụ</th><th>Ngày chụp</th><th>Khung giờ</th><th>Địa điểm</th><th>Tổng tiền</th><th>Đã cọc</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody id="tbl-history"></tbody></table></div>
+            </div>
+
+            <!-- ═══ MANUAL BOOKING (KHÁCH NGOÀI HỆ THỐNG) ═══ -->
+            <div class="section" id="sec-manual-booking">
+                <div class="table-header">
+                    <div>
+                        <h3>Nhập lịch thủ công (Khách hàng ngoài hệ thống)</h3>
+                        <p style="font-size:12px;color:var(--text2);margin-top:3px">Tạo lịch chụp trực tiếp cho khách đặt qua điện thoại, fanpage hoặc đến tại studio với đầy đủ thông tin và tự động khóa slot trống.</p>
+                    </div>
+                    <div class="filter-bar" style="margin-bottom:0">
+                        <button type="button" class="btn btn-sm" onclick="window.HamaManualBooking && window.HamaManualBooking.reset()"><i class="bi bi-arrow-counterclockwise"></i> Làm mới form</button>
+                    </div>
+                </div>
+
+                <div id="mb-alert" class="mb-alert" role="alert"></div>
+
+                <form id="mb-form" novalidate>
+                    <div class="mb-layout">
+                        <!-- CỘT TRÁI: ĐẦY ĐỦ TRƯỜNG THÔNG TIN -->
+                        <div class="mb-col">
+                            <!-- 1. Thông tin khách hàng ngoài hệ thống -->
+                            <div class="mb-card">
+                                <div class="mb-card-head">
+                                    <div class="mb-card-title"><span class="mb-step-num">1</span> Thông tin khách hàng</div>
+                                    <span class="badge-external">Ngoài hệ thống</span>
+                                </div>
+                                <div class="mb-row-2">
+                                    <div class="mb-field">
+                                        <label for="mb-cust-name">Họ và tên khách hàng *</label>
+                                        <input type="text" id="mb-cust-name" class="mb-input" placeholder="Ví dụ: Nguyễn Minh Khang" autocomplete="name" required />
+                                    </div>
+                                    <div class="mb-field">
+                                        <label for="mb-cust-phone">Số điện thoại liên hệ *</label>
+                                        <input type="tel" id="mb-cust-phone" class="mb-input" placeholder="Ví dụ: 0905 123 456" inputmode="tel" maxlength="15" required />
+                                        <div id="mb-phone-hint" class="mb-hint"></div>
+                                    </div>
+                                </div>
+                                <div class="mb-field" style="margin-bottom:0">
+                                    <label for="mb-cust-email">Email khách hàng (tùy chọn — dùng gửi xác nhận &amp; nhắc lịch)</label>
+                                    <input type="email" id="mb-cust-email" class="mb-input" placeholder="Nhập email khách hàng (nếu có)" />
+                                    <label class="mb-check-inline">
+                                        <input type="checkbox" id="mb-send-email" />
+                                        <span>Gửi email xác nhận đặt lịch cho khách ngay sau khi tạo</span>
+                                    </label>
+                                </div>
+                            </div>
+
+                            <!-- 2. Chọn gói chụp -->
+                            <div class="mb-card">
+                                <div class="mb-card-head">
+                                    <div class="mb-card-title"><span class="mb-step-num">2</span> Chọn gói chụp *</div>
+                                    <span class="mb-hint" style="margin-top:0">Nhấp chọn 1 gói bên dưới</span>
+                                </div>
+                                <div class="mb-field">
+                                    <input type="text" id="mb-pkg-search" class="mb-input" placeholder="Tìm nhanh tên gói chụp..." />
+                                </div>
+                                <div id="mb-pkg-list" class="mb-pkg-list"></div>
+                            </div>
+
+                            <!-- 3. Dịch vụ đi kèm -->
+                            <div class="mb-card">
+                                <div class="mb-card-head">
+                                    <div class="mb-card-title"><span class="mb-step-num">3</span> Dịch vụ đi kèm</div>
+                                </div>
+                                <div id="mb-addons-wrap">
+                                    <div class="mb-hint">Vui lòng chọn gói chụp ở mục 2 để hiển thị các dịch vụ đi kèm.</div>
+                                </div>
+                            </div>
+
+                            <!-- 4. Địa điểm & Ghi chú -->
+                            <div class="mb-card">
+                                <div class="mb-card-head">
+                                    <div class="mb-card-title"><span class="mb-step-num">4</span> Chi tiết địa điểm &amp; Ghi chú</div>
+                                </div>
+                                <div class="mb-field">
+                                    <label>Hình thức địa điểm chụp *</label>
+                                    <div class="mb-loc-modes" role="radiogroup" aria-label="Hình thức địa điểm chụp">
+                                        <button type="button" id="mb-mode-studio" class="mb-loc-btn active" role="radio" aria-checked="true">
+                                            <i class="bi bi-building-check"></i>
+                                            <div>
+                                                <strong>Chụp tại studio</strong>
+                                                <span>Miễn phí di chuyển • Đà Nẵng</span>
+                                            </div>
+                                        </button>
+                                        <button type="button" id="mb-mode-outdoor" class="mb-loc-btn" role="radio" aria-checked="false">
+                                            <i class="bi bi-geo-alt-fill"></i>
+                                            <div>
+                                                <strong>Địa điểm ngoài / Ngoại cảnh</strong>
+                                                <span>Chọn khu vực &amp; tính phí di chuyển</span>
+                                            </div>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div id="mb-studio-box" class="mb-studio-box mb-field">
+                                    <strong><i class="bi bi-check-circle-fill" style="color:var(--green)"></i> Chụp trực tiếp tại Hama Studio</strong><br />
+                                    <span>123 Võ Nguyên Giáp, Quận Ngũ Hành Sơn, Thành phố Đà Nẵng</span><br />
+                                    <span style="color:var(--green);font-weight:600">Khoảng cách: 0 km — Miễn phí di chuyển</span>
+                                </div>
+
+                                <div id="mb-outdoor-box" style="display:none">
+                                    <div class="mb-field">
+                                        <label>Khu vực chụp hình</label>
+                                        <div class="mb-row-3">
+                                            <select id="mb-tinh" class="mb-select" aria-label="Tỉnh/Thành phố">
+                                                <option value="">-- Tỉnh/Thành phố --</option>
+                                            </select>
+                                            <select id="mb-quan" class="mb-select" aria-label="Quận/Huyện" disabled>
+                                                <option value="">-- Quận/Huyện --</option>
+                                            </select>
+                                            <select id="mb-phuong" class="mb-select" aria-label="Phường/Xã" disabled>
+                                                <option value="">-- Phường/Xã --</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <div class="mb-field">
+                                        <label for="mb-sonha">Địa chỉ chi tiết *</label>
+                                        <div class="mb-addr-row">
+                                            <input type="text" id="mb-sonha" class="mb-input" placeholder="VD: 100 Trần Phú, Đà Nẵng (tự nhận diện tỉnh/thành phố)" />
+                                            <button type="button" id="mb-btn-calc-dist" class="btn btn-sm" style="height:36px;white-space:nowrap"><i class="bi bi-geo-alt"></i> Đo khoảng cách</button>
+                                        </div>
+                                        <div id="mb-dist-result" class="mb-dist-box" style="display:none"></div>
+                                    </div>
+                                    <div class="mb-field">
+                                        <label for="mb-travel-fee">Phí di chuyển (VNĐ — tự động theo km, Admin có thể điều chỉnh)</label>
+                                        <input type="number" id="mb-travel-fee" class="mb-input" min="0" step="10000" value="0" />
+                                    </div>
+                                </div>
+
+                                <div class="mb-field" style="margin-bottom:0">
+                                    <label for="mb-note">Ghi chú yêu cầu đặc biệt</label>
+                                    <textarea id="mb-note" class="mb-textarea" rows="3" placeholder="Ví dụ: Concept cô dâu cổ điển, tone màu ấm, chụp 2 bộ trang phục..."></textarea>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- CỘT PHẢI: THỜI GIAN, THANH TOÁN & TÓM TẮT -->
+                        <div class="mb-col">
+                            <!-- 5. Thời gian chụp -->
+                            <div class="mb-card">
+                                <div class="mb-card-head">
+                                    <div class="mb-card-title"><span class="mb-step-num">5</span> Thời gian chụp *</div>
+                                </div>
+                                <div class="mb-field">
+                                    <label for="mb-date">Ngày chụp *</label>
+                                    <input type="date" id="mb-date" class="mb-input" required />
+                                </div>
+                                <div class="mb-field" style="margin-bottom:0">
+                                    <label>Khung giờ buổi chụp *</label>
+                                    <div id="mb-slot-grid" class="mb-slot-grid"></div>
+                                    <div id="mb-slot-notice" class="mb-hint"></div>
+                                </div>
+                            </div>
+
+                            <!-- 6. Thanh toán & Tóm tắt -->
+                            <div class="mb-card mb-summary-card">
+                                <div class="mb-card-head">
+                                    <div class="mb-card-title"><span class="mb-step-num">6</span> Thanh toán &amp; Tóm tắt</div>
+                                </div>
+
+                                <div class="mb-field">
+                                    <label>Hình thức thanh toán</label>
+                                    <div class="mb-pay-grid">
+                                        <button type="button" class="mb-pay-opt active" data-pay-mode="DatCoc">
+                                            <strong>Cọc 30%</strong>
+                                            <span id="mb-pay-val-coc">0 ₫</span>
+                                        </button>
+                                        <button type="button" class="mb-pay-opt" data-pay-mode="ThanhToanHet">
+                                            <strong>Thu 100%</strong>
+                                            <span id="mb-pay-val-full">0 ₫</span>
+                                        </button>
+                                        <button type="button" class="mb-pay-opt" data-pay-mode="ChuaThanhToan">
+                                            <strong>Chưa cọc</strong>
+                                            <span>0 ₫</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="mb-row-2">
+                                    <div class="mb-field">
+                                        <label for="mb-pay-method">Phương thức thanh toán</label>
+                                        <select id="mb-pay-method" class="mb-select">
+                                            <option value="Tiền mặt tại studio">Tiền mặt tại studio</option>
+                                            <option value="Chuyển khoản QR">Chuyển khoản QR</option>
+                                            <option value="Thẻ ATM nội địa">Thẻ ATM nội địa</option>
+                                            <option value="Thẻ tín dụng">Thẻ tín dụng</option>
+                                        </select>
+                                    </div>
+                                    <div class="mb-field">
+                                        <label for="mb-status">Trạng thái đơn</label>
+                                        <select id="mb-status" class="mb-select">
+                                            <option value="Đã xác nhận" selected>Đã xác nhận</option>
+                                            <option value="Đã đặt cọc">Đã đặt cọc</option>
+                                            <option value="Chờ xác nhận">Chờ xác nhận</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="mb-sum-divider"></div>
+
+                                <div class="mb-sum-line"><span>Khách hàng:</span><span id="mb-sum-customer">—</span></div>
+                                <div class="mb-sum-line"><span>Số điện thoại:</span><span id="mb-sum-phone">—</span></div>
+                                <div class="mb-sum-line"><span>Gói chụp:</span><span id="mb-sum-service">—</span></div>
+                                <div class="mb-sum-line"><span>Ngày chụp:</span><span id="mb-sum-date">—</span></div>
+                                <div class="mb-sum-line"><span>Khung giờ:</span><span id="mb-sum-slot">—</span></div>
+                                <div class="mb-sum-line"><span>Địa điểm:</span><span id="mb-sum-loc">—</span></div>
+
+                                <div class="mb-sum-divider"></div>
+
+                                <div class="mb-sum-line"><span>Giá gói:</span><span id="mb-sum-base">0 ₫</span></div>
+                                <div class="mb-sum-line"><span>Dịch vụ thêm:</span><span id="mb-sum-extra">0 ₫</span></div>
+                                <div class="mb-sum-line"><span>Phí di chuyển (<span id="mb-sum-dist-lbl">0 km</span>):</span><span id="mb-sum-travel">Miễn phí</span></div>
+
+                                <div class="mb-sum-divider"></div>
+
+                                <div class="mb-sum-total">
+                                    <span>TỔNG CỘNG</span>
+                                    <span class="amount" id="mb-sum-total">0 ₫</span>
+                                </div>
+                                <div class="mb-sum-line"><span>Đã thu / Đặt cọc:</span><span id="mb-sum-paid" style="color:var(--green)">0 ₫</span></div>
+                                <div class="mb-sum-line"><span>Còn lại cần thu:</span><span id="mb-sum-remaining">0 ₫</span></div>
+
+                                <button type="submit" id="mb-btn-submit" class="btn btn-primary" style="width:100%;justify-content:center;padding:12px 16px;margin-top:14px;font-size:12.5px">
+                                    <i class="bi bi-calendar-plus"></i> Tạo lịch đặt thủ công
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </form>
             </div>
 
             <!-- ═══ CUSTOMERS ═══ -->
@@ -185,6 +418,58 @@
                     </div>
                 </div>
                 <div class="table-wrap" tabindex="0" role="region" aria-label="Hộp thư liên hệ"><table class="data-table"><thead><tr><th>ID</th><th>Họ tên</th><th>Email</th><th>SĐT</th><th>Dịch vụ</th><th>Nội dung</th><th>Ngày gửi</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody id="tbl-contacts"></tbody></table></div>
+            </div>
+
+            <!-- ═══ CHAT BOX ═══ -->
+            <div class="section" id="sec-chatbox">
+                <div class="chatbox-layout">
+                    <!-- Danh sách hội thoại -->
+                    <div class="chatbox-sidebar">
+                        <div class="chatbox-sidebar-head">
+                            <input class="search-input" id="search-chatbox" placeholder="Tìm khách hàng..." oninput="filterChatThreads()" />
+                            <button type="button" class="btn btn-sm" onclick="loadChatSessions(true)" title="Làm mới danh sách"><i class="bi bi-arrow-clockwise"></i></button>
+                        </div>
+                        <div class="chatbox-list" id="chatbox-thread-list">
+                            <div class="chatbox-empty">
+                                <i class="bi bi-chat-square-dots"></i>
+                                <span>Chưa có cuộc trò chuyện nào đang hoạt động.</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Khung chi tiết & can thiệp thủ công -->
+                    <div class="chatbox-main">
+                        <div class="chatbox-main-head" id="chatbox-main-head" style="display:none">
+                            <div class="chatbox-main-user">
+                                <h4 id="chatbox-active-name">Khách hàng</h4>
+                                <span id="chatbox-active-status">AI đang tự động trả lời</span>
+                            </div>
+                            <div class="btn-group">
+                                <button type="button" id="btn-toggle-takeover" class="btn btn-gold btn-sm" onclick="toggleAdminTakeover()">
+                                    <i class="bi bi-headset"></i> Can thiệp thủ công
+                                </button>
+                                <button type="button" class="btn btn-danger btn-sm" onclick="deleteActiveChat()" title="Xóa cuộc trò chuyện tạm">
+                                    <i class="bi bi-trash"></i> Xóa
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="chatbox-messages" id="chatbox-messages">
+                            <div class="chatbox-empty">
+                                <i class="bi bi-chat-dots"></i>
+                                <strong>Chọn một cuộc trò chuyện ở bên trái</strong>
+                                <span>Bạn có thể xem toàn bộ lịch sử chat tạm của khách hàng và bấm <b>Can thiệp thủ công</b> (hoặc gửi tin nhắn trực tiếp) để trả lời thay AI.</span>
+                            </div>
+                        </div>
+
+                        <form class="chatbox-composer" id="chatbox-composer" style="display:none" onsubmit="sendAdminChat(event)">
+                            <input type="text" id="chatbox-reply-input" placeholder="Nhập tin nhắn trả lời trực tiếp cho khách hàng (tự động bật chế độ Admin)..." autocomplete="off" />
+                            <button type="submit" id="chatbox-send-btn" class="btn btn-primary btn-sm" style="height:38px;padding:0 16px">
+                                <i class="bi bi-send"></i> Gửi
+                            </button>
+                        </form>
+                    </div>
+                </div>
             </div>
 
         </div>
@@ -264,6 +549,15 @@
         document.addEventListener('DOMContentLoaded', function () {
             loadDanhMuc();
             switchSection('dashboard');
+            loadChatSessions(false);
+            setInterval(function () {
+                if (currentSection === 'chatbox') {
+                    loadChatSessions(false);
+                    if (activeChatId) loadChatMessages(activeChatId, true);
+                } else {
+                    loadChatSessions(false);
+                }
+            }, 3000);
         });
 
         // === NAV ===
@@ -282,11 +576,13 @@
             else if (id === 'booking-pending') loadDatLich('chua_xac_nhan');
             else if (id === 'booking-confirmed') loadDatLich('da_xac_nhan');
             else if (id === 'history') loadDatLich('hoan_thanh');
+            else if (id === 'manual-booking') { if (window.HamaManualBooking) window.HamaManualBooking.init(); }
             else if (id === 'customers') loadKhachHang();
             else if (id === 'services') loadDichVu();
             else if (id === 'portfolio') loadPortfolio();
             else if (id === 'addons') loadDichVuBoSung();
             else if (id === 'contacts') loadLienHe();
+            else if (id === 'chatbox') loadChatSessions(true);
         }
 
         // === DANH MUC ===
@@ -405,7 +701,8 @@
             fetch('/Admin/GetDatLich?loai=' + loai).then(function (r) { return r.json() }).then(function (data) {
                 var h = '';
                 (data || []).forEach(function (d) {
-                    h += '<tr><td>' + d.MaDatLich + '</td><td>' + (d.KhachHang || '--') + '</td><td>' + (d.SoDienThoai || '--') + '</td>';
+                    var extTag = d.LaKhachNgoai ? '<span class="badge-external">Kh\u00E1ch ngo\u00E0i</span>' : '';
+                    h += '<tr><td>' + d.MaDatLich + '</td><td>' + (d.KhachHang || '--') + extTag + '</td><td>' + (d.SoDienThoai || '--') + '</td>';
                     h += '<td>' + (d.DichVu || '--') + '</td><td>' + (d.NgayChup || '--') + '</td><td>' + (d.KhungGio || '--') + '</td>';
                     h += '<td>' + (d.DiaDiem || '--') + '</td><td>' + fmt(d.TongTien) + '\u0111</td><td>' + fmt(d.SoTienDaCoc) + '\u0111</td>';
                     h += '<td>' + badge(d.TrangThai) + '</td><td class="btn-group">';
@@ -510,6 +807,250 @@
             if (!confirm('X\u00F3a y\u00EAu c\u1EA7u li\u00EAn h\u1EC7 n\u00E0y?')) return;
             var fd = new FormData(); fd.append('maLienHe', id);
             fetch('/Admin/XoaLienHe', { method: 'POST', body: fd }).then(function () { loadLienHe(); });
+        }
+
+        // === CHAT BOX ADMIN ===
+        var activeChatId = null;
+        var activeChatTakeover = false;
+        var lastChatMsgCount = -1;
+        var cachedChatSessions = [];
+
+        function escHtml(s) {
+            return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+
+        function loadChatSessions(forceRenderActive) {
+            fetch('/Admin/GetChatSessions')
+                .then(function (r) { return r.json(); })
+                .then(function (res) {
+                    if (!res || !res.success) return;
+                    cachedChatSessions = res.sessions || [];
+
+                    var totalUnread = 0;
+                    cachedChatSessions.forEach(function (s) {
+                        totalUnread += (s.UnreadByAdminCount || 0);
+                    });
+                    var navBadge = document.getElementById('nav-chat-badge');
+                    if (navBadge) {
+                        if (totalUnread > 0) {
+                            navBadge.textContent = totalUnread > 99 ? '99+' : totalUnread;
+                            navBadge.style.display = 'inline-flex';
+                        } else {
+                            navBadge.style.display = 'none';
+                        }
+                    }
+
+                    if (currentSection !== 'chatbox') return;
+                    renderChatThreadList();
+
+                    if (activeChatId) {
+                        var stillExists = cachedChatSessions.some(function (s) { return s.ConversationId === activeChatId; });
+                        if (!stillExists) {
+                            resetActiveChatPane();
+                        } else if (forceRenderActive) {
+                            loadChatMessages(activeChatId, false);
+                        }
+                    } else if (cachedChatSessions.length > 0 && forceRenderActive) {
+                        selectChatSession(cachedChatSessions[0].ConversationId);
+                    }
+                })
+                .catch(function () { });
+        }
+
+        function renderChatThreadList() {
+            var listEl = document.getElementById('chatbox-thread-list');
+            if (!listEl) return;
+            var kwEl = document.getElementById('search-chatbox');
+            var kw = kwEl ? kwEl.value.trim().toLowerCase() : '';
+
+            var filtered = cachedChatSessions.filter(function (s) {
+                if (!kw) return true;
+                var hay = ((s.CustomerName || '') + ' ' + (s.CustomerUsername || '') + ' ' + (s.LastMessagePreview || '')).toLowerCase();
+                return hay.indexOf(kw) > -1;
+            });
+
+            if (!filtered.length) {
+                listEl.innerHTML = '<div class="chatbox-empty"><i class="bi bi-chat-square-dots"></i><span>Ch\u01B0a c\u00F3 cu\u1ED9c tr\u00F2 chuy\u1EC7n n\u00E0o \u0111ang ho\u1EA1t \u0111\u1ED9ng.</span></div>';
+                return;
+            }
+
+            var h = '';
+            filtered.forEach(function (s) {
+                var isActive = s.ConversationId === activeChatId;
+                h += '<button type="button" class="chatbox-thread' + (isActive ? ' active' : '') + '" onclick="selectChatSession(\'' + esc(s.ConversationId) + '\')">';
+                h += '<div class="chatbox-thread-top">';
+                h += '<span class="chatbox-thread-name">' + escHtml(s.CustomerName || 'Kh\u00E1ch h\u00E0ng') + '</span>';
+                h += '<span class="chatbox-thread-time">' + escHtml(s.LastTime || '') + '</span>';
+                h += '</div>';
+                h += '<div class="chatbox-thread-preview">' + escHtml(s.LastMessagePreview || '') + '</div>';
+                h += '<div class="chatbox-thread-tags">';
+                if (s.IsAdminTakeover) {
+                    h += '<span class="chat-pill chat-pill-admin"><i class="bi bi-headset"></i> Admin \u0111ang chat</span>';
+                } else {
+                    h += '<span class="chat-pill chat-pill-ai">AI t\u1EF1 \u0111\u1ED9ng</span>';
+                }
+                if (s.NeedsAdminAttention) {
+                    h += '<span class="chat-pill chat-pill-alert">C\u1EA7n h\u1ED7 tr\u1EE3</span>';
+                }
+                if (s.UnreadByAdminCount > 0) {
+                    h += '<span class="chat-pill chat-pill-unread">' + s.UnreadByAdminCount + ' m\u1EDBi</span>';
+                }
+                h += '</div></button>';
+            });
+            listEl.innerHTML = h;
+        }
+
+        function filterChatThreads() {
+            renderChatThreadList();
+        }
+
+        function selectChatSession(convId) {
+            activeChatId = convId;
+            lastChatMsgCount = -1;
+            renderChatThreadList();
+            loadChatMessages(convId, false);
+        }
+
+        function resetActiveChatPane() {
+            activeChatId = null;
+            activeChatTakeover = false;
+            lastChatMsgCount = -1;
+            var head = document.getElementById('chatbox-main-head');
+            var comp = document.getElementById('chatbox-composer');
+            var msgs = document.getElementById('chatbox-messages');
+            if (head) head.style.display = 'none';
+            if (comp) comp.style.display = 'none';
+            if (msgs) {
+                msgs.innerHTML = '<div class="chatbox-empty"><i class="bi bi-chat-dots"></i><strong>Ch\u1ECDn m\u1ED9t cu\u1ED9c tr\u00F2 chuy\u1EC7n \u1EDF b\u00EAn tr\u00E1i</strong><span>B\u1EA1n c\u00F3 th\u1EC3 xem to\u00E0n b\u1ED9 l\u1ECBch s\u1EED chat t\u1EA1m c\u1EE7a kh\u00E1ch h\u00E0ng v\u00E0 can thi\u1EC7p tr\u1EA3 l\u1EDDi th\u1EE7 c\u00F4ng.</span></div>';
+            }
+        }
+
+        function updateTakeoverButtonUI() {
+            var btn = document.getElementById('btn-toggle-takeover');
+            var statusEl = document.getElementById('chatbox-active-status');
+            if (!btn || !statusEl) return;
+            if (activeChatTakeover) {
+                btn.className = 'btn btn-sm';
+                btn.innerHTML = '<i class="bi bi-robot"></i> Tr\u1EA3 l\u1EA1i cho AI';
+                statusEl.innerHTML = '<span class="chat-pill chat-pill-admin">Admin \u0111ang can thi\u1EC7p th\u1EE7 c\u00F4ng (AI t\u1EA1m d\u1EEBng)</span>';
+            } else {
+                btn.className = 'btn btn-gold btn-sm';
+                btn.innerHTML = '<i class="bi bi-headset"></i> Can thi\u1EC7p th\u1EE7 c\u00F4ng';
+                statusEl.innerHTML = '<span class="chat-pill chat-pill-ai">Tr\u1EE3 l\u00FD AI \u0111ang t\u1EF1 \u0111\u1ED9ng tr\u1EA3 l\u1EDDi</span>';
+            }
+        }
+
+        function loadChatMessages(convId, silent) {
+            if (!convId) return;
+            fetch('/Admin/GetChatMessages?conversationId=' + encodeURIComponent(convId))
+                .then(function (r) { return r.json(); })
+                .then(function (res) {
+                    if (!res || !res.success || !res.conversation) {
+                        if (!silent) resetActiveChatPane();
+                        return;
+                    }
+                    var conv = res.conversation;
+                    activeChatTakeover = !!conv.IsAdminTakeover;
+
+                    var head = document.getElementById('chatbox-main-head');
+                    var comp = document.getElementById('chatbox-composer');
+                    var nameEl = document.getElementById('chatbox-active-name');
+                    if (head) head.style.display = 'flex';
+                    if (comp) comp.style.display = 'flex';
+                    if (nameEl) {
+                        nameEl.textContent = conv.CustomerName + (conv.CustomerUsername ? (' (\u0040' + conv.CustomerUsername + ')') : ' (Kh\u00E1ch v\u00E3ng lai)');
+                    }
+                    updateTakeoverButtonUI();
+
+                    var list = conv.Messages || [];
+                    if (silent && list.length === lastChatMsgCount) return;
+                    lastChatMsgCount = list.length;
+
+                    var box = document.getElementById('chatbox-messages');
+                    if (!box) return;
+                    var html = '';
+                    list.forEach(function (m) {
+                        var role = m.Sender || 'ai';
+                        if (role === 'system') {
+                            html += '<div class="admin-msg-row system"><div class="admin-msg-system">' + escHtml(m.Text) + '</div></div>';
+                        } else {
+                            var label = role === 'user'
+                                ? escHtml(m.SenderName || 'Kh\u00E1ch h\u00E0ng')
+                                : (role === 'admin' ? ('<i class="bi bi-headset"></i> ' + escHtml(m.SenderName || 'Admin')) : ('<i class="bi bi-stars"></i> ' + escHtml(m.SenderName || 'Tr\u1EE3 l\u00FD AI')));
+                            html += '<div class="admin-msg-row ' + role + '">';
+                            html += '<div class="admin-msg-meta">' + label + ' \u2022 ' + escHtml(m.Timestamp || '') + '</div>';
+                            html += '<div class="admin-msg-bubble">' + escHtml(m.Text || '') + '</div>';
+                            html += '</div>';
+                        }
+                    });
+                    box.innerHTML = html || '<div class="chatbox-empty"><span>Ch\u01B0a c\u00F3 tin nh\u1EAFn n\u00E0o.</span></div>';
+                    box.scrollTop = box.scrollHeight;
+                })
+                .catch(function () { });
+        }
+
+        function toggleAdminTakeover() {
+            if (!activeChatId) return;
+            var nextState = !activeChatTakeover;
+            var fd = new FormData();
+            fd.append('conversationId', activeChatId);
+            fd.append('takeover', nextState ? 'true' : 'false');
+            fetch('/Admin/ToggleAdminTakeover', { method: 'POST', body: fd })
+                .then(function (r) { return r.json(); })
+                .then(function (res) {
+                    if (res && res.success) {
+                        activeChatTakeover = !!res.isAdminTakeover;
+                        updateTakeoverButtonUI();
+                        loadChatMessages(activeChatId, false);
+                        loadChatSessions(false);
+                    } else {
+                        alert((res && res.message) || 'Kh\u00F4ng th\u1EC3 thay \u0111\u1ED5i tr\u1EA1ng th\u00E1i can thi\u1EC7p.');
+                    }
+                });
+        }
+
+        function sendAdminChat(e) {
+            if (e) e.preventDefault();
+            if (!activeChatId) return;
+            var input = document.getElementById('chatbox-reply-input');
+            var btn = document.getElementById('chatbox-send-btn');
+            var txt = input ? input.value.trim() : '';
+            if (!txt) return;
+
+            if (btn) btn.disabled = true;
+            var fd = new FormData();
+            fd.append('conversationId', activeChatId);
+            fd.append('message', txt);
+            fetch('/Admin/SendAdminChatReply', { method: 'POST', body: fd })
+                .then(function (r) { return r.json(); })
+                .then(function (res) {
+                    if (btn) btn.disabled = false;
+                    if (res && res.success) {
+                        if (input) input.value = '';
+                        activeChatTakeover = true;
+                        updateTakeoverButtonUI();
+                        loadChatMessages(activeChatId, false);
+                        loadChatSessions(false);
+                    } else {
+                        alert((res && res.message) || 'G\u1EEDi tin nh\u1EAFn th\u1EA5t b\u1EA1i!');
+                    }
+                })
+                .catch(function () {
+                    if (btn) btn.disabled = false;
+                    alert('L\u1ED7i k\u1EBFt n\u1ED1i khi g\u1EEDi tin nh\u1EAFn.');
+                });
+        }
+
+        function deleteActiveChat() {
+            if (!activeChatId) return;
+            if (!confirm('X\u00F3a cu\u1ED9c tr\u00F2 chuy\u1EC7n t\u1EA1m n\u00E0y?')) return;
+            var fd = new FormData();
+            fd.append('conversationId', activeChatId);
+            fetch('/Admin/DeleteChatSession', { method: 'POST', body: fd })
+                .then(function () {
+                    resetActiveChatPane();
+                    loadChatSessions(false);
+                });
         }
 
         // === KHACH HANG ===
@@ -808,5 +1349,6 @@
             }
         });
     </script>
+    <script src="~/Scripts/admin-manual-booking.js?v=1"></script>
 </body>
 </html>

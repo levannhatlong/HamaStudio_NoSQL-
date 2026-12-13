@@ -187,7 +187,7 @@
         }
     </style>
     <link href="~/Content/theme.css?v=3" rel="stylesheet" />
-    <link href="~/Content/chatbot.css?v=2" rel="stylesheet" />
+    <link href="~/Content/chatbot.css?v=3" rel="stylesheet" />
 </head>
 <body>
 
@@ -433,6 +433,7 @@
     <button type="button" id="hamaChatFab" class="hama-chat-fab" aria-label="Mở khung trò chuyện trợ lý AI Hama Studio" aria-controls="hamaChatDialog" title="Trò chuyện cùng Trợ lý AI Hama Studio">
         <i class="bi bi-chat-dots-fill" aria-hidden="true"></i>
         <span class="hama-chat-fab-dot" aria-hidden="true"></span>
+        <span id="hamaChatFabBadge" class="hama-chat-fab-badge" aria-label="Tin nhắn mới"></span>
     </button>
     <div class="hama-chat-fab-tooltip" aria-hidden="true">Hỏi Trợ lý AI Hama Studio</div>
 
@@ -573,7 +574,7 @@
         })();
     </script>
     <script src="~/Scripts/i18n.js?v=1"></script>
-    <script src="~/Scripts/chatbot.js?v=2"></script>
+    <script src="~/Scripts/chatbot.js?v=3"></script>
     @RenderSection("Scripts", required: false)
 </body>
 </html>

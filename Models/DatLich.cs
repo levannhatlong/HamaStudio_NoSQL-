@@ -43,6 +43,18 @@ namespace HamaStudio.Models
         [StringLength(500)]
         public string LinkAnhBanGiao { get; set; }
 
+        // Thông tin dành cho khách hàng ngoài hệ thống (Admin nhập lịch thủ công)
+        public bool LaKhachNgoai { get; set; } = false;
+
+        [StringLength(100)]
+        public string TenKhachNgoai { get; set; }
+
+        [StringLength(20)]
+        public string SoDienThoaiKhachNgoai { get; set; }
+
+        [StringLength(100)]
+        public string EmailKhachNgoai { get; set; }
+
         [ForeignKey("MaKhachHang")]
         [BsonIgnore]
         public virtual KhachHang KhachHang { get; set; }

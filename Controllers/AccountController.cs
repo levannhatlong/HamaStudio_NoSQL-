@@ -614,6 +614,8 @@ namespace HamaStudio.Controllers
 
         public ActionResult Logout()
         {
+            // Xóa lịch sử chat tạm thời của khách hàng khi đăng xuất
+            ChatSessionStore.ClearForSession(Session);
             Session.Clear();
             return RedirectToAction("Login");
         }

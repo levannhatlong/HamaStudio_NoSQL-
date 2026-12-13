@@ -297,6 +297,72 @@
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
 }
 
+.hama-chat-msg.admin {
+    align-self: flex-start;
+    align-items: flex-start;
+}
+
+.hama-chat-msg.admin .hama-chat-bubble {
+    background: linear-gradient(135deg, #fffdf8 0%, #f9f2e4 100%);
+    color: #1f1a14;
+    border: 1px solid #d9be90;
+    border-left: 3px solid #c5a880;
+    border-bottom-left-radius: 4px;
+    box-shadow: 0 3px 10px rgba(197, 168, 128, 0.16);
+}
+
+.hama-chat-sender-tag {
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: #8c6d3f;
+    margin-bottom: 4px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    letter-spacing: 0.3px;
+}
+
+.hama-chat-time {
+    font-size: 0.64rem;
+    color: #9b9387;
+    margin-top: 3px;
+}
+
+.hama-chat-msg.system {
+    align-self: center;
+    align-items: center;
+    max-width: 96%;
+}
+
+.hama-chat-system-pill {
+    font-size: 0.7rem;
+    color: #7c6d56;
+    background: rgba(197, 168, 128, 0.16);
+    border: 1px solid rgba(197, 168, 128, 0.35);
+    padding: 4px 12px;
+    border-radius: 999px;
+    text-align: center;
+    line-height: 1.4;
+}
+
+.hama-chat-fab-badge {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #dc2626;
+    color: #ffffff;
+    font-size: 0.68rem;
+    font-weight: 700;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid #ffffff;
+}
+
 .hama-chat-bubble ul {
     margin: 6px 0 2px;
     padding-left: 18px;
@@ -759,6 +825,22 @@ html[data-bs-theme="dark"] .hama-chat-msg.bot .hama-chat-bubble {
     background: #202024;
     color: #f1efe9;
     border-color: #303036;
+}
+
+html[data-bs-theme="dark"] .hama-chat-msg.admin .hama-chat-bubble {
+    background: linear-gradient(135deg, #272219 0%, #1f1c16 100%);
+    color: #f5efe4;
+    border-color: #5a482c;
+}
+
+html[data-bs-theme="dark"] .hama-chat-sender-tag {
+    color: #e6c99b;
+}
+
+html[data-bs-theme="dark"] .hama-chat-system-pill {
+    color: #e6c99b;
+    background: rgba(197, 168, 128, 0.14);
+    border-color: rgba(197, 168, 128, 0.35);
 }
 
 html[data-bs-theme="dark"] .hama-chat-link-btn {
