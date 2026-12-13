@@ -9,6 +9,7 @@ using MongoDB.Bson;
 
 namespace HamaStudio.Controllers
 {
+    [BlockAdmin]
     public class HomeController : Controller
     {
         private readonly MongoDBContext _db = new MongoDBContext();

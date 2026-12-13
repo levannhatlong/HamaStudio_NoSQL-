@@ -721,6 +721,7 @@
                             <div class="d-flex justify-content-between small mb-2"><span>Ngày chụp:</span><span id="sumDate" class="fw-bold">—</span></div>
                             <div class="d-flex justify-content-between small mb-2"><span>Khung giờ:</span><span id="sumTime" class="fw-bold">—</span></div>
                             <div class="d-flex justify-content-between small mb-2"><span>Địa điểm:</span><span id="sumLoc" class="fw-bold text-truncate ms-3" style="max-width:150px">—</span></div>
+                            <div class="d-flex justify-content-between small mb-2"><span>Giá gói:</span><span id="sumBasePrice" class="fw-bold">0 ₫</span></div>
                             <div class="d-flex justify-content-between small mb-2"><span>Dịch vụ thêm:</span><span id="sumExtra" class="fw-bold">0 ₫</span></div>
                             <div class="d-flex justify-content-between small mb-2"><span>Phí di chuyển (<span id="sumDistance">0 km</span>):</span><span id="sumTravelFee" class="fw-bold text-success">Miễn phí</span></div>
                             <div style="height:1px; background:#ddd; margin:15px 0"></div>
@@ -1257,6 +1258,8 @@
             // Ghi giá trị Tổng Tiền Thực Tế để lưu vào Database
             document.getElementById('hTongTienThucTe').value = totalPrice;
 
+            var basePriceEl = document.getElementById('sumBasePrice');
+            if (basePriceEl) basePriceEl.textContent = basePrice.toLocaleString() + ' ₫';
             document.getElementById('sumExtra').textContent = extra.toLocaleString() + ' ₫';
             
             var feeDisplay = travelFee > 0 ? travelFee.toLocaleString() + ' ₫' : 'Miễn phí';

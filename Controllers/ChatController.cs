@@ -8,6 +8,7 @@ using MongoDB.Driver;
 
 namespace HamaStudio.Controllers
 {
+    [BlockAdmin]
     public class ChatController : Controller
     {
         private readonly MongoDBContext _db = new MongoDBContext();

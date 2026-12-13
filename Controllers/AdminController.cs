@@ -25,7 +25,11 @@ namespace HamaStudio.Controllers
         // ─────────────────────────────────────────────
         public ActionResult Index()
         {
-            if (!IsAdmin()) return RedirectToAction("Login", "Account");
+            if (!IsAdmin())
+            {
+                if (Session["UserId"] != null) return RedirectToAction("Index", "Home");
+                return RedirectToAction("Login", "Account");
+            }
 
             // Thống kê tổng quan từ MongoDB
             ViewBag.TongKhachHang = (int)_db.KhachHangs.CountDocuments(_ => true);

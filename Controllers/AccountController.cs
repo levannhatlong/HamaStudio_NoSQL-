@@ -21,9 +21,11 @@ namespace HamaStudio.Controllers
         private readonly MongoDBContext _db = new MongoDBContext();
 
         [HttpGet]
+        [BlockAdmin]
         public ActionResult Login() => View();
 
         [HttpPost]
+        [BlockAdmin]
         [ValidateAntiForgeryToken]
         public ActionResult Login(string TenDangNhap, string MatKhau)
         {
@@ -62,6 +64,7 @@ namespace HamaStudio.Controllers
         }
 
         [HttpGet]
+        [BlockAdmin]
         public ActionResult GoogleLogin()
         {
             string clientId = EnvConfig.Get("GOOGLE_CLIENT_ID", "GoogleClientId");
@@ -262,9 +265,11 @@ namespace HamaStudio.Controllers
         }
 
         [HttpGet]
+        [BlockAdmin]
         public ActionResult Register() => View();
 
         [HttpPost]
+        [BlockAdmin]
         [ValidateAntiForgeryToken]
         public ActionResult Register(KhachHang khachHang, string firstName, string lastName, string confirmPassword)
         {
@@ -320,6 +325,7 @@ namespace HamaStudio.Controllers
         }
 
         [HttpGet]
+        [BlockAdmin]
         public new ActionResult Profile()
         {
             if (Session["UserId"] == null)
@@ -362,6 +368,7 @@ namespace HamaStudio.Controllers
         }
 
         [HttpPost]
+        [BlockAdmin]
         [ValidateAntiForgeryToken]
         public ActionResult Update(string HoTen, string Email, string SoDienThoai, string GioiTinh, DateTime? NgaySinh, string DiaChi)
         {
@@ -428,6 +435,7 @@ namespace HamaStudio.Controllers
         }
 
         [HttpPost]
+        [BlockAdmin]
         [ValidateAntiForgeryToken]
         public ActionResult ChangePassword(string CurrentPassword, string NewPassword, string ConfirmNewPassword)
         {

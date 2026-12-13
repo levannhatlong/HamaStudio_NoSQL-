@@ -8,6 +8,7 @@ using MongoDB.Driver;
 
 namespace HamaStudio.Controllers
 {
+    [BlockAdmin]
     public class BookingController : Controller
     {
         private readonly MongoDBContext _db = new MongoDBContext();
