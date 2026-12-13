@@ -234,6 +234,7 @@
                                             <input type="text" id="mb-sonha" class="mb-input" placeholder="Số nhà, tên đường..." />
                                             <button type="button" id="mb-btn-calc-dist" class="btn btn-sm" style="height:36px;white-space:nowrap"><i class="bi bi-geo-alt"></i> Đo khoảng cách</button>
                                         </div>
+                                        <div id="mb-addr-hint" class="mb-hint" style="display:none"></div>
                                         <div id="mb-dist-result" class="mb-dist-box" style="display:none"></div>
                                     </div>
                                     <div class="mb-field">
@@ -440,7 +441,7 @@
                                 <button type="button" id="btn-toggle-takeover" class="btn btn-gold btn-sm" onclick="toggleAdminTakeover()">
                                     <i class="bi bi-headset"></i> Can thiệp thủ công
                                 </button>
-                                <button type="button" class="btn btn-danger btn-sm" onclick="deleteActiveChat()" title="Xóa cuộc trò chuyện tạm">
+                                <button type="button" class="btn btn-danger btn-sm" onclick="deleteActiveChat()" title="Xóa lịch sử cuộc trò chuyện ở phía Admin">
                                     <i class="bi bi-trash"></i> Xóa
                                 </button>
                             </div>
@@ -450,7 +451,7 @@
                             <div class="chatbox-empty">
                                 <i class="bi bi-chat-dots"></i>
                                 <strong>Chọn một cuộc trò chuyện ở bên trái</strong>
-                                <span>Bạn có thể xem toàn bộ lịch sử chat tạm của khách hàng và bấm <b>Can thiệp thủ công</b> (hoặc gửi tin nhắn trực tiếp) để trả lời thay AI.</span>
+                                <span>Bạn có thể xem toàn bộ lịch sử chat của khách hàng và bấm <b>Can thiệp thủ công</b> (hoặc gửi tin nhắn trực tiếp) để trả lời thay AI.</span>
                             </div>
                         </div>
 
@@ -1035,7 +1036,7 @@
 
         function deleteActiveChat() {
             if (!activeChatId) return;
-            if (!confirm('X\u00F3a cu\u1ED9c tr\u00F2 chuy\u1EC7n t\u1EA1m n\u00E0y?')) return;
+            if (!confirm('X\u00F3a cu\u1ED9c tr\u00F2 chuy\u1EC7n n\u00E0y \u1EDF ph\u00EDa Admin? (L\u1ECBch s\u1EED ph\u00EDa kh\u00E1ch h\u00E0ng v\u1EABn \u0111\u01B0\u1EE3c gi\u1EEF nguy\u00EAn)')) return;
             var fd = new FormData();
             fd.append('conversationId', activeChatId);
             fetch('/Admin/DeleteChatSession', { method: 'POST', body: fd })
@@ -1341,6 +1342,6 @@
             }
         });
     </script>
-    <script src="~/Scripts/admin-manual-booking.js?v=2"></script>
+    <script src="~/Scripts/admin-manual-booking.js?v=3"></script>
 </body>
 </html>

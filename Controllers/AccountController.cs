@@ -614,8 +614,7 @@ namespace HamaStudio.Controllers
 
         public ActionResult Logout()
         {
-            // Xóa lịch sử chat tạm thời của khách hàng khi đăng xuất
-            ChatSessionStore.ClearForSession(Session);
+            // Lịch sử chat được lưu bền vững trong MongoDB (collection ChatHistory), không xóa khi đăng xuất
             Session.Clear();
             return RedirectToAction("Login");
         }

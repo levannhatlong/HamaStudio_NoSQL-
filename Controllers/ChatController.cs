@@ -53,26 +53,24 @@ namespace HamaStudio.Controllers
                     hasHistory = false,
                     isAdminTakeover = false,
                     assignedAdminName = "",
+                    clearedBeforeId = 0L,
                     messages = new object[0]
                 }, JsonRequestBehavior.AllowGet);
             }
 
-            var newMessages = ChatSessionStore.GetMessagesAfter(conv, afterId);
-            bool isTakeover;
-            string adminName;
-            lock (conv)
-            {
-                isTakeover = conv.IsAdminTakeover;
-                adminName = conv.AssignedAdminName ?? "";
-            }
+            var newMessages = ChatSessionStore.GetMessagesForUserAfter(conv, afterId);
+            bool hasVisibleHistory = ChatSessionStore.HasVisibleHistoryForUser(conv);
+            bool isTakeover = conv.IsAdminTakeover;
+            string adminName = conv.AssignedAdminName ?? "";
 
             return Json(new
             {
                 success = true,
-                hasHistory = true,
+                hasHistory = hasVisibleHistory,
                 conversationId = conv.ConversationId,
                 isAdminTakeover = isTakeover,
                 assignedAdminName = adminName,
+                clearedBeforeId = conv.UserClearedBeforeId,
                 messages = newMessages.Select(m => new
                 {
                     m.Id,
@@ -333,10 +331,11 @@ namespace HamaStudio.Controllers
         [HttpPost]
         public JsonResult Reset()
         {
-            ChatSessionStore.ClearForSession(Session);
+            // Chỉ xóa lịch sử hiển thị ở phía khách hàng; lịch sử phía Admin vẫn được giữ nguyên trong ChatHistory
+            long clearedBeforeId = ChatSessionStore.ClearForUser(Session);
             Session.Remove(SessionInteractionKey);
             Session.Remove(SessionDraftKey);
-            return Json(new { success = true });
+            return Json(new { success = true, clearedBeforeId = clearedBeforeId });
         }
     }
 }

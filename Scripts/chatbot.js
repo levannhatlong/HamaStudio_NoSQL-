@@ -582,6 +582,9 @@
                 .then(function (r) { return r.json(); })
                 .then(function (data) {
                     if (!data || !data.success) return;
+                    if (data.clearedBeforeId && data.clearedBeforeId > lastMessageId) {
+                        lastMessageId = data.clearedBeforeId;
+                    }
                     updateHeaderStatus(data.isAdminTakeover, data.assignedAdminName);
                     if (data.messages && data.messages.length > 0) {
                         renderHistoryMessages(data.messages, isInitialLoad);
@@ -707,23 +710,39 @@
 
         if (resetBtn) {
             resetBtn.addEventListener('click', function () {
-                fetch('/Chat/Reset', { method: 'POST' }).catch(function () { });
-                lastMessageId = 0;
-                renderedIds = {};
-                updateHeaderStatus(false, '');
-                appendWelcomeMessage();
-                renderSuggestions(defaultSuggestions);
-                if (suggBox) {
-                    suggBox.classList.remove('collapsed');
-                    if (toggleSuggBtn) {
-                        toggleSuggBtn.classList.add('active');
-                        toggleSuggBtn.setAttribute('aria-expanded', 'true');
-                    }
+                if (pollTimer) {
+                    clearInterval(pollTimer);
+                    pollTimer = null;
                 }
+                resetBtn.disabled = true;
+                fetch('/Chat/Reset', { method: 'POST' })
+                    .then(function (r) { return r.json(); })
+                    .then(function (res) {
+                        if (res && res.clearedBeforeId && res.clearedBeforeId > lastMessageId) {
+                            lastMessageId = res.clearedBeforeId;
+                        }
+                    })
+                    .catch(function () { })
+                    .finally(function () {
+                        resetBtn.disabled = false;
+                        renderedIds = {};
+                        unreadCount = 0;
+                        updateFabBadge();
+                        appendWelcomeMessage();
+                        renderSuggestions(defaultSuggestions);
+                        if (suggBox) {
+                            suggBox.classList.remove('collapsed');
+                            if (toggleSuggBtn) {
+                                toggleSuggBtn.classList.add('active');
+                                toggleSuggBtn.setAttribute('aria-expanded', 'true');
+                            }
+                        }
+                        startPolling();
+                    });
             });
         }
 
-        // Khởi tạo lời chào và tự khôi phục lịch sử chat tạm từ server nếu có
+        // Khởi tạo lời chào và tự khôi phục lịch sử chat từ MongoDB ChatHistory nếu có
         appendWelcomeMessage();
         fetchHistory(true);
     });
