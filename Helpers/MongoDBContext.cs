@@ -39,6 +39,6 @@ namespace HamaStudio.Helpers
         public IMongoCollection<DichVuBoSung> DichVuBoSungs => _database.GetCollection<DichVuBoSung>("DichVuBoSung");
         public IMongoCollection<LichChup> LichChups => _database.GetCollection<LichChup>("LichChup");
         public IMongoCollection<LienHe> LienHes => _database.GetCollection<LienHe>("LienHe");
-        public IMongoCollection<ChatConversation> ChatHistories => _database.GetCollection<ChatConversation>("ChatHistory");
+        public IMongoCollection<FacebookChannelAccount> ChannelAccounts => _database.GetCollection<FacebookChannelAccount>("ChannelAccounts");
     }
 }

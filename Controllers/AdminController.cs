@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Web.Mvc;
 using HamaStudio.Models;
 using HamaStudio.Helpers;
@@ -686,7 +687,7 @@ namespace HamaStudio.Controllers
         }
 
         [HttpPost]
-        public JsonResult SendAdminChatReply(string conversationId, string message)
+        public async Task<JsonResult> SendAdminChatReply(string conversationId, string message)
         {
             if (!IsAdmin()) return Json(new { success = false, message = "Không có quyền truy cập." });
 
@@ -703,9 +704,25 @@ namespace HamaStudio.Controllers
                 return Json(new { success = false, message = "Không tìm thấy cuộc trò chuyện." });
             }
 
+            bool facebookSent = false;
+            string facebookError = "";
+            var conv = ChatSessionStore.GetById(conversationId);
+            if (conv != null && string.Equals(conv.Channel, "facebook", StringComparison.OrdinalIgnoreCase))
+            {
+                var sendRes = await MetaFacebookService.SendMessengerTextAsync(_db, conv.ChannelAccountId, conv.ExternalUserId, clean);
+                facebookSent = sendRes.Success;
+                facebookError = sendRes.Success ? "" : (sendRes.Error ?? "Gửi Messenger thất bại.");
+                lock (conv)
+                {
+                    conv.LastDeliveryError = facebookError;
+                }
+            }
+
             return Json(new
             {
                 success = true,
+                facebookSent = facebookSent,
+                facebookError = facebookError,
                 message = new
                 {
                     saved.Id,
@@ -1049,6 +1066,384 @@ namespace HamaStudio.Controllers
             {
                 return Json(new { success = false, message = "Lỗi khi đặt lịch: " + ex.Message });
             }
+        }
+
+        // ─────────────────────────────────────────────
+        // KẾT NỐI FACEBOOK MESSENGER (ÁP DỤNG TỪ GODINE)
+        // ─────────────────────────────────────────────
+        private string BuildBaseUrl()
+        {
+            return Request?.Url != null ? Request.Url.GetLeftPart(UriPartial.Authority) : "http://localhost:44345";
+        }
+
+        private FacebookChannelAccount UpsertFacebookAccount(Action<FacebookChannelAccount> mutator)
+        {
+            var existing = _db.ChannelAccounts.Find(c => c.Channel == "facebook").FirstOrDefault();
+            if (existing == null)
+            {
+                existing = MetaFacebookService.GetEffectiveConfig(_db);
+                existing.Channel = "facebook";
+                mutator(existing);
+                existing.UpdatedAt = DateTime.Now;
+                _db.ChannelAccounts.InsertOne(existing);
+            }
+            else
+            {
+                mutator(existing);
+                existing.UpdatedAt = DateTime.Now;
+                _db.ChannelAccounts.ReplaceOne(c => c.Id == existing.Id, existing);
+            }
+            return existing;
+        }
+
+        [HttpGet]
+        public JsonResult GetFacebookConfig()
+        {
+            if (!IsAdmin()) return Json(new { success = false, message = "Không có quyền truy cập." }, JsonRequestBehavior.AllowGet);
+
+            var cfg = MetaFacebookService.GetEffectiveConfig(_db);
+            string baseUrl = BuildBaseUrl();
+            var pendingPages = Session["FbOAuthPages"] as List<MetaOAuthPageItem>;
+            string oauthError = TempData["FbOAuthError"] as string;
+            string oauthNotice = TempData["FbOAuthNotice"] as string;
+
+            return Json(new
+            {
+                success = true,
+                config = new
+                {
+                    pageId = cfg.PageId ?? "",
+                    pageName = cfg.PageName ?? "",
+                    hasPageToken = !string.IsNullOrWhiteSpace(cfg.PageAccessToken),
+                    maskedPageToken = MetaFacebookService.MaskSecret(cfg.PageAccessToken),
+                    appId = cfg.AppId ?? "",
+                    hasAppSecret = !string.IsNullOrWhiteSpace(cfg.AppSecret),
+                    maskedAppSecret = MetaFacebookService.MaskSecret(cfg.AppSecret),
+                    verifyToken = cfg.VerifyToken ?? MetaFacebookService.DefaultVerifyToken,
+                    graphBaseUrl = cfg.GraphBaseUrl ?? MetaFacebookService.DefaultGraphBaseUrl,
+                    autoAiReply = cfg.AutoAiReply,
+                    isConnected = cfg.IsConnected && !string.IsNullOrWhiteSpace(cfg.PageId) && !string.IsNullOrWhiteSpace(cfg.PageAccessToken),
+                    isWebhookSubscribed = cfg.IsWebhookSubscribed,
+                    connectionMode = cfg.ConnectionMode ?? "token",
+                    lastError = cfg.LastError ?? "",
+                    updatedAt = cfg.UpdatedAt.ToString("HH:mm dd/MM/yyyy"),
+                    webhookUrl = baseUrl + "/MetaWebhook",
+                    oauthRedirectUri = baseUrl + "/Admin/FacebookOAuthCallback",
+                    oauthReady = !string.IsNullOrWhiteSpace(cfg.AppId) && !string.IsNullOrWhiteSpace(cfg.AppSecret)
+                },
+                oauthPages = pendingPages != null
+                    ? pendingPages.Select(p => new { pageId = p.PageId, pageName = p.PageName }).ToList()
+                    : null,
+                oauthError = oauthError ?? "",
+                oauthNotice = oauthNotice ?? ""
+            }, JsonRequestBehavior.AllowGet);
+        }
+
+        [HttpPost]
+        public JsonResult SaveFacebookConfig(
+            string pageId,
+            string pageName,
+            string pageAccessToken,
+            string appId,
+            string appSecret,
+            string verifyToken,
+            string graphBaseUrl,
+            bool autoAiReply = true)
+        {
+            if (!IsAdmin()) return Json(new { success = false, message = "Không có quyền truy cập." });
+
+            string cleanPageId = (pageId ?? "").Trim();
+            string cleanPageName = (pageName ?? "").Trim();
+            string cleanToken = (pageAccessToken ?? "").Trim();
+            string cleanAppId = (appId ?? "").Trim();
+            string cleanSecret = (appSecret ?? "").Trim();
+            string cleanVerify = (verifyToken ?? "").Trim();
+            string cleanGraph = (graphBaseUrl ?? "").Trim();
+
+            var saved = UpsertFacebookAccount(acc =>
+            {
+                acc.PageId = cleanPageId;
+                if (!string.IsNullOrEmpty(cleanPageName)) acc.PageName = cleanPageName;
+                if (!string.IsNullOrEmpty(cleanToken) && !cleanToken.StartsWith("••"))
+                {
+                    acc.PageAccessToken = cleanToken;
+                }
+                acc.AppId = cleanAppId;
+                if (!string.IsNullOrEmpty(cleanSecret) && !cleanSecret.StartsWith("••"))
+                {
+                    acc.AppSecret = cleanSecret;
+                }
+                acc.VerifyToken = string.IsNullOrEmpty(cleanVerify) ? MetaFacebookService.DefaultVerifyToken : cleanVerify;
+                acc.GraphBaseUrl = string.IsNullOrEmpty(cleanGraph) ? MetaFacebookService.DefaultGraphBaseUrl : cleanGraph.TrimEnd('/');
+                acc.AutoAiReply = autoAiReply;
+                acc.ConnectionMode = "token";
+                acc.IsConnected = !string.IsNullOrWhiteSpace(acc.PageId) && !string.IsNullOrWhiteSpace(acc.PageAccessToken);
+                acc.LastError = "";
+            });
+
+            return Json(new
+            {
+                success = true,
+                isConnected = saved.IsConnected,
+                message = saved.IsConnected
+                    ? "Đã lưu cấu hình kết nối Facebook Page."
+                    : "Đã lưu cấu hình. Nhập đủ Page ID và Page Access Token để kích hoạt kết nối."
+            });
+        }
+
+        [HttpPost]
+        public async Task<JsonResult> TestFacebookConnection()
+        {
+            if (!IsAdmin()) return Json(new { success = false, message = "Không có quyền truy cập." });
+
+            var cfg = MetaFacebookService.GetEffectiveConfig(_db);
+            string token = MetaFacebookService.ResolvePageToken(cfg, cfg.PageId);
+            var res = await MetaFacebookService.TestConnectionAsync(cfg.PageId, token, cfg.GraphBaseUrl);
+
+            UpsertFacebookAccount(acc =>
+            {
+                acc.IsConnected = res.Success;
+                if (res.Success)
+                {
+                    if (!string.IsNullOrEmpty(res.PageId)) acc.PageId = res.PageId;
+                    if (!string.IsNullOrEmpty(res.PageName)) acc.PageName = res.PageName;
+                    acc.IsWebhookSubscribed = res.IsWebhookSubscribed;
+                    acc.LastError = "";
+                }
+                else
+                {
+                    acc.LastError = res.Error ?? "Kiểm tra kết nối thất bại";
+                }
+            });
+
+            if (!res.Success)
+            {
+                return Json(new { success = false, message = "Kết nối Meta Graph API thất bại: " + res.Error });
+            }
+
+            return Json(new
+            {
+                success = true,
+                pageId = res.PageId,
+                pageName = res.PageName,
+                isWebhookSubscribed = res.IsWebhookSubscribed,
+                message = $"Kết nối thành công tới Page \"{res.PageName}\" (ID: {res.PageId})."
+            });
+        }
+
+        [HttpPost]
+        public async Task<JsonResult> SubscribeFacebookWebhook()
+        {
+            if (!IsAdmin()) return Json(new { success = false, message = "Không có quyền truy cập." });
+
+            var cfg = MetaFacebookService.GetEffectiveConfig(_db);
+            string token = MetaFacebookService.ResolvePageToken(cfg, cfg.PageId);
+            var res = await MetaFacebookService.SubscribeWebhookAsync(cfg.PageId, token, cfg.GraphBaseUrl);
+
+            UpsertFacebookAccount(acc =>
+            {
+                acc.IsWebhookSubscribed = res.Success && res.IsWebhookSubscribed;
+                acc.LastError = res.Success ? "" : (res.Error ?? "");
+            });
+
+            if (!res.Success)
+            {
+                return Json(new { success = false, message = "Đăng ký webhook thất bại: " + res.Error });
+            }
+
+            return Json(new
+            {
+                success = true,
+                message = "Đã đăng ký nhận sự kiện messages & messaging_postbacks cho Page thành công."
+            });
+        }
+
+        [HttpPost]
+        public JsonResult ToggleFacebookAutoAi(bool enabled)
+        {
+            if (!IsAdmin()) return Json(new { success = false, message = "Không có quyền truy cập." });
+
+            UpsertFacebookAccount(acc =>
+            {
+                acc.AutoAiReply = enabled;
+            });
+
+            return Json(new
+            {
+                success = true,
+                autoAiReply = enabled,
+                message = enabled ? "Đã bật AI tự động trả lời trên Facebook Messenger." : "Đã tắt AI tự động trả lời trên Facebook Messenger."
+            });
+        }
+
+        [HttpPost]
+        public JsonResult DisconnectFacebook()
+        {
+            if (!IsAdmin()) return Json(new { success = false, message = "Không có quyền truy cập." });
+
+            Session.Remove("FbOAuthPages");
+            UpsertFacebookAccount(acc =>
+            {
+                acc.PageAccessToken = "";
+                acc.IsConnected = false;
+                acc.IsWebhookSubscribed = false;
+                acc.LastError = "";
+            });
+
+            return Json(new { success = true, message = "Đã ngắt kết nối Facebook Page." });
+        }
+
+        [HttpPost]
+        public async Task<JsonResult> SimulateFacebookInbound(string senderName, string message)
+        {
+            if (!IsAdmin()) return Json(new { success = false, message = "Không có quyền truy cập." });
+
+            string cleanMsg = (message ?? "").Trim();
+            if (string.IsNullOrEmpty(cleanMsg))
+            {
+                return Json(new { success = false, message = "Vui lòng nhập nội dung tin nhắn test." });
+            }
+
+            var cfg = MetaFacebookService.GetEffectiveConfig(_db);
+            string pageId = !string.IsNullOrWhiteSpace(cfg.PageId) ? cfg.PageId : "demo_page_hamastudio";
+            string psid = "test_psid_demo";
+            string cleanSender = string.IsNullOrWhiteSpace(senderName) ? "Khách Facebook (Test)" : senderName.Trim();
+
+            var conv = ChatSessionStore.GetOrCreateFacebookConversation(pageId, psid, cleanSender);
+            ChatSessionStore.AppendMessage(conv, "user", conv.CustomerName, cleanMsg, externalMessageId: "sim_" + Guid.NewGuid().ToString("N"));
+
+            string aiReply = "";
+            bool isTakeover;
+            lock (conv) { isTakeover = conv.IsAdminTakeover; }
+
+            if (!isTakeover && cfg.AutoAiReply)
+            {
+                var aiRes = await ChatAiService.AskAsync(_db, cleanMsg, null, null, false, "vi");
+                aiReply = !string.IsNullOrWhiteSpace(aiRes?.Reply)
+                    ? aiRes.Reply
+                    : "Cảm ơn bạn đã nhắn tin cho Hama Studio!";
+                ChatSessionStore.AppendMessage(conv, "ai", "Trợ lý AI Hama", aiReply, aiRes != null && aiRes.NeedsAdminContact, aiRes?.ContactInfo);
+            }
+
+            return Json(new
+            {
+                success = true,
+                conversationId = conv.ConversationId,
+                aiReply = aiReply,
+                message = "Đã đẩy tin nhắn test từ Facebook Messenger vào Chat box."
+            });
+        }
+
+        [HttpGet]
+        public ActionResult FacebookOAuthStart()
+        {
+            if (!IsAdmin()) return RedirectToAction("Login", "Account");
+
+            var cfg = MetaFacebookService.GetEffectiveConfig(_db);
+            if (string.IsNullOrWhiteSpace(cfg.AppId) || string.IsNullOrWhiteSpace(cfg.AppSecret))
+            {
+                TempData["FbOAuthError"] = "Chưa cấu hình Meta App ID và App Secret để dùng Facebook OAuth.";
+                return Redirect("/Admin#facebook-connect");
+            }
+
+            string state = Guid.NewGuid().ToString("N");
+            Session["FbOAuthState"] = state;
+            string redirectUri = BuildBaseUrl() + "/Admin/FacebookOAuthCallback";
+            return Redirect(MetaFacebookService.BuildOAuthUrl(cfg.AppId, redirectUri, state));
+        }
+
+        [HttpGet]
+        public async Task<ActionResult> FacebookOAuthCallback(string code, string state, string error, string error_description)
+        {
+            if (!IsAdmin()) return RedirectToAction("Login", "Account");
+
+            if (!string.IsNullOrEmpty(error))
+            {
+                TempData["FbOAuthError"] = "Facebook OAuth bị từ chối: " + (error_description ?? error);
+                return Redirect("/Admin#facebook-connect");
+            }
+
+            string expectedState = Session["FbOAuthState"] as string;
+            Session.Remove("FbOAuthState");
+
+            if (string.IsNullOrEmpty(code) || string.IsNullOrEmpty(expectedState) || state != expectedState)
+            {
+                TempData["FbOAuthError"] = "Phiên xác thực Facebook OAuth không hợp lệ hoặc đã hết hạn.";
+                return Redirect("/Admin#facebook-connect");
+            }
+
+            var cfg = MetaFacebookService.GetEffectiveConfig(_db);
+            string redirectUri = BuildBaseUrl() + "/Admin/FacebookOAuthCallback";
+            var ex = await MetaFacebookService.ExchangeOAuthCodeForPagesAsync(cfg.AppId, cfg.AppSecret, redirectUri, code, cfg.GraphBaseUrl);
+
+            if (!ex.Success)
+            {
+                TempData["FbOAuthError"] = "Lấy danh sách Page thất bại: " + ex.Error;
+                return Redirect("/Admin#facebook-connect");
+            }
+
+            if (ex.Pages == null || ex.Pages.Count == 0)
+            {
+                TempData["FbOAuthError"] = "Tài khoản Facebook này chưa quản lý Fanpage nào hoặc chưa cấp quyền pages_show_list.";
+                return Redirect("/Admin#facebook-connect");
+            }
+
+            if (ex.Pages.Count == 1)
+            {
+                var p = ex.Pages[0];
+                var sub = await MetaFacebookService.SubscribeWebhookAsync(p.PageId, p.AccessToken, cfg.GraphBaseUrl);
+                UpsertFacebookAccount(acc =>
+                {
+                    acc.PageId = p.PageId;
+                    acc.PageName = p.PageName;
+                    acc.PageAccessToken = p.AccessToken;
+                    acc.ConnectionMode = "oauth";
+                    acc.IsConnected = true;
+                    acc.IsWebhookSubscribed = sub.Success && sub.IsWebhookSubscribed;
+                    acc.LastError = sub.Success ? "" : (sub.Error ?? "");
+                });
+                Session.Remove("FbOAuthPages");
+                TempData["FbOAuthNotice"] = $"Đã kết nối Fanpage \"{p.PageName}\" qua Facebook OAuth thành công.";
+                return Redirect("/Admin#facebook-connect");
+            }
+
+            Session["FbOAuthPages"] = ex.Pages;
+            TempData["FbOAuthNotice"] = $"Tìm thấy {ex.Pages.Count} Fanpage. Chọn Page muốn kết nối bên dưới.";
+            return Redirect("/Admin#facebook-connect");
+        }
+
+        [HttpPost]
+        public async Task<JsonResult> SelectFacebookOAuthPage(string pageId)
+        {
+            if (!IsAdmin()) return Json(new { success = false, message = "Không có quyền truy cập." });
+
+            var pages = Session["FbOAuthPages"] as List<MetaOAuthPageItem>;
+            var chosen = pages?.FirstOrDefault(p => string.Equals(p.PageId, (pageId ?? "").Trim(), StringComparison.OrdinalIgnoreCase));
+            if (chosen == null)
+            {
+                return Json(new { success = false, message = "Không tìm thấy Fanpage trong phiên OAuth hiện tại." });
+            }
+
+            var cfg = MetaFacebookService.GetEffectiveConfig(_db);
+            var sub = await MetaFacebookService.SubscribeWebhookAsync(chosen.PageId, chosen.AccessToken, cfg.GraphBaseUrl);
+
+            UpsertFacebookAccount(acc =>
+            {
+                acc.PageId = chosen.PageId;
+                acc.PageName = chosen.PageName;
+                acc.PageAccessToken = chosen.AccessToken;
+                acc.ConnectionMode = "oauth";
+                acc.IsConnected = true;
+                acc.IsWebhookSubscribed = sub.Success && sub.IsWebhookSubscribed;
+                acc.LastError = sub.Success ? "" : (sub.Error ?? "");
+            });
+            Session.Remove("FbOAuthPages");
+
+            return Json(new
+            {
+                success = true,
+                message = $"Đã kết nối Fanpage \"{chosen.PageName}\" thành công."
+            });
         }
     }
 }

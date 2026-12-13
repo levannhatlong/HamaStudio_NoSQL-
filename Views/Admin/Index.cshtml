@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Admin — Hama Studio</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
-    <link rel="stylesheet" href="~/Content/admin.css?v=5" />
+    <link rel="stylesheet" href="~/Content/admin.css?v=6" />
 </head>
 <body class="admin-body">
     <!-- SIDEBAR -->
@@ -24,6 +24,7 @@
             <div class="nav-item" data-sec="addons" onclick="switchSection('addons')"><i class="bi bi-plus-circle"></i><span>Dịch vụ bổ sung</span></div>
             <div class="nav-item" data-sec="contacts" onclick="switchSection('contacts')"><i class="bi bi-envelope"></i><span>Liên hệ</span></div>
             <div class="nav-item" data-sec="chatbox" onclick="switchSection('chatbox')"><i class="bi bi-chat-dots"></i><span>Chat box</span><span id="nav-chat-badge" class="nav-badge" style="display:none">0</span></div>
+            <div class="nav-item" data-sec="facebook-connect" onclick="switchSection('facebook-connect')"><i class="bi bi-messenger"></i><span>Kết nối Facebook</span></div>
         </nav>
         <div class="sidebar-footer">&copy; 2026 Hama Studio</div>
     </aside>
@@ -465,6 +466,142 @@
                 </div>
             </div>
 
+            <!-- ═══ KẾT NỐI FACEBOOK (MESSENGER) ═══ -->
+            <div class="section" id="sec-facebook-connect">
+                <div class="table-header">
+                    <h3>Kết nối Facebook Messenger</h3>
+                    <div class="filter-bar" style="margin-bottom:0">
+                        <button type="button" id="fb-btn-oauth" class="btn btn-primary btn-sm"><i class="bi bi-facebook"></i> Kết nối bằng Facebook OAuth</button>
+                        <button type="button" id="fb-btn-disconnect" class="btn btn-danger btn-sm" style="display:none"><i class="bi bi-x-circle"></i> Ngắt kết nối</button>
+                    </div>
+                </div>
+
+                <div id="fb-alert" class="mb-alert" role="alert"></div>
+
+                <!-- Card trạng thái kênh (mô hình GoDine Channel Settings) -->
+                <div class="fb-hero-card">
+                    <div class="fb-hero-left">
+                        <div class="fb-brand-icon"><i class="bi bi-messenger"></i></div>
+                        <div>
+                            <div class="fb-hero-title">
+                                <span>Facebook Messenger</span>
+                                <span id="fb-status-badge" class="fb-badge">Chưa kết nối</span>
+                            </div>
+                            <div class="fb-hero-sub" id="fb-status-sub">Kết nối Fanpage để tiếp nhận và trả lời tin nhắn Messenger ngay tại Chat box.</div>
+                            <div id="fb-last-error" class="fb-err-line" style="display:none"></div>
+                        </div>
+                    </div>
+                    <label class="fb-toggle-wrap">
+                        <input type="checkbox" id="fb-auto-ai" checked />
+                        <span>AI tự động trả lời Messenger</span>
+                    </label>
+                </div>
+
+                <!-- Danh sách Page nếu vừa đăng nhập Facebook OAuth nhiều Page -->
+                <div id="fb-oauth-picker" class="mb-card" style="display:none">
+                    <div class="mb-card-head">
+                        <div class="mb-card-title"><i class="bi bi-facebook" style="color:#1877f2"></i> Chọn Fanpage để kết nối</div>
+                    </div>
+                    <div id="fb-oauth-pages" class="fb-oauth-pages"></div>
+                </div>
+
+                <div class="mb-layout">
+                    <!-- CỘT TRÁI: CẤU HÌNH KẾT NỐI -->
+                    <div class="mb-col">
+                        <form id="fb-form" class="mb-card" novalidate>
+                            <div class="mb-card-head">
+                                <div class="mb-card-title"><span class="mb-step-num">1</span> Thông số Meta &amp; Fanpage</div>
+                            </div>
+
+                            <div class="mb-row-2">
+                                <div class="mb-field">
+                                    <label for="fb-page-id">Page ID *</label>
+                                    <input type="text" id="fb-page-id" class="mb-input" placeholder="VD: 123456789012345" />
+                                </div>
+                                <div class="mb-field">
+                                    <label for="fb-page-name">Tên Fanpage</label>
+                                    <input type="text" id="fb-page-name" class="mb-input" placeholder="Tự điền khi kiểm tra kết nối" />
+                                </div>
+                            </div>
+
+                            <div class="mb-field">
+                                <label for="fb-page-token">Page Access Token *</label>
+                                <input type="password" id="fb-page-token" class="mb-input" placeholder="Dán Page Access Token từ Meta Developers" autocomplete="off" />
+                            </div>
+
+                            <div class="mb-row-2">
+                                <div class="mb-field">
+                                    <label for="fb-app-id">Meta App ID (dùng cho OAuth)</label>
+                                    <input type="text" id="fb-app-id" class="mb-input" placeholder="App ID trong Meta Developers" />
+                                </div>
+                                <div class="mb-field">
+                                    <label for="fb-app-secret">Meta App Secret</label>
+                                    <input type="password" id="fb-app-secret" class="mb-input" placeholder="App Secret (verify chữ ký &amp; OAuth)" autocomplete="off" />
+                                </div>
+                            </div>
+
+                            <div class="mb-row-2">
+                                <div class="mb-field">
+                                    <label for="fb-verify-token">Webhook Verify Token</label>
+                                    <div class="mb-addr-row">
+                                        <input type="text" id="fb-verify-token" class="mb-input" placeholder="hamastudio_meta_verify" />
+                                        <button type="button" id="fb-copy-verify" class="btn btn-sm" style="height:36px"><i class="bi bi-clipboard"></i></button>
+                                    </div>
+                                </div>
+                                <div class="mb-field">
+                                    <label for="fb-graph-url">Graph API Base URL</label>
+                                    <input type="text" id="fb-graph-url" class="mb-input" value="https://graph.facebook.com/v21.0" />
+                                </div>
+                            </div>
+
+                            <div class="fb-btn-row">
+                                <button type="submit" id="fb-btn-save" class="btn btn-primary btn-sm"><i class="bi bi-save"></i> Lưu cấu hình</button>
+                                <button type="button" id="fb-btn-test" class="btn btn-sm"><i class="bi bi-plug"></i> Kiểm tra kết nối</button>
+                                <button type="button" id="fb-btn-subscribe" class="btn btn-gold btn-sm"><i class="bi bi-broadcast"></i> Đăng ký Webhook Page</button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- CỘT PHẢI: WEBHOOK URL & TEST LOCAL -->
+                    <div class="mb-col">
+                        <div class="mb-card">
+                            <div class="mb-card-head">
+                                <div class="mb-card-title"><span class="mb-step-num">2</span> Webhook &amp; OAuth Callback</div>
+                            </div>
+
+                            <div class="mb-field">
+                                <label for="fb-webhook-url">Callback URL (dán vào Meta Webhooks)</label>
+                                <div class="mb-addr-row">
+                                    <input type="text" id="fb-webhook-url" class="mb-input" readonly />
+                                    <button type="button" id="fb-copy-webhook" class="btn btn-sm" style="height:36px"><i class="bi bi-clipboard"></i> Chép</button>
+                                </div>
+                                <div class="mb-hint">Khi chạy local, dùng ngrok/tunnel trỏ về cổng 44345 rồi dán URL `https://&lt;domain&gt;/MetaWebhook` vào Meta.</div>
+                            </div>
+
+                            <div class="mb-field" style="margin-bottom:0">
+                                <label>OAuth Redirect URI</label>
+                                <div class="fb-code-box" id="fb-oauth-redirect"></div>
+                            </div>
+                        </div>
+
+                        <form id="fb-sim-form" class="mb-card">
+                            <div class="mb-card-head">
+                                <div class="mb-card-title"><span class="mb-step-num">3</span> Test tin nhắn Messenger (Local)</div>
+                            </div>
+                            <div class="mb-field">
+                                <label for="fb-sim-name">Tên khách hàng</label>
+                                <input type="text" id="fb-sim-name" class="mb-input" value="Khách Facebook (Test)" />
+                            </div>
+                            <div class="mb-field">
+                                <label for="fb-sim-msg">Nội dung tin nhắn</label>
+                                <input type="text" id="fb-sim-msg" class="mb-input" placeholder="VD: Cho mình hỏi giá gói chụp ảnh cưới?" />
+                            </div>
+                            <button type="submit" id="fb-btn-sim" class="btn btn-primary btn-sm"><i class="bi bi-send"></i> Gửi tin nhắn test vào Chat box</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
         </div>
     </main>
 
@@ -541,7 +678,8 @@
 
         document.addEventListener('DOMContentLoaded', function () {
             loadDanhMuc();
-            switchSection('dashboard');
+            var initialSec = (window.location.hash === '#facebook-connect') ? 'facebook-connect' : 'dashboard';
+            switchSection(initialSec);
             loadChatSessions(false);
             setInterval(function () {
                 if (currentSection === 'chatbox') {
@@ -576,6 +714,7 @@
             else if (id === 'addons') loadDichVuBoSung();
             else if (id === 'contacts') loadLienHe();
             else if (id === 'chatbox') loadChatSessions(true);
+            else if (id === 'facebook-connect') { if (window.HamaFacebookConnect) window.HamaFacebookConnect.init(); }
         }
 
         // === DANH MUC ===
@@ -877,6 +1016,9 @@
                 h += '</div>';
                 h += '<div class="chatbox-thread-preview">' + escHtml(s.LastMessagePreview || '') + '</div>';
                 h += '<div class="chatbox-thread-tags">';
+                if (s.Channel === 'facebook') {
+                    h += '<span class="chat-pill chat-pill-fb"><i class="bi bi-messenger"></i> Facebook</span>';
+                }
                 if (s.IsAdminTakeover) {
                     h += '<span class="chat-pill chat-pill-admin"><i class="bi bi-headset"></i> Admin \u0111ang chat</span>';
                 } else {
@@ -951,7 +1093,10 @@
                     if (head) head.style.display = 'flex';
                     if (comp) comp.style.display = 'flex';
                     if (nameEl) {
-                        nameEl.textContent = conv.CustomerName + (conv.CustomerUsername ? (' (\u0040' + conv.CustomerUsername + ')') : ' (Kh\u00E1ch v\u00E3ng lai)');
+                        var suffix = conv.Channel === 'facebook'
+                            ? ' (Facebook Messenger)'
+                            : (conv.CustomerUsername ? (' (\u0040' + conv.CustomerUsername + ')') : ' (Kh\u00E1ch v\u00E3ng lai)');
+                        nameEl.textContent = conv.CustomerName + suffix;
                     }
                     updateTakeoverButtonUI();
 
@@ -1024,6 +1169,9 @@
                         updateTakeoverButtonUI();
                         loadChatMessages(activeChatId, false);
                         loadChatSessions(false);
+                        if (res.facebookError) {
+                            alert('\u0110\u00E3 l\u01B0u trong Chat box nh\u01B0ng g\u1EEDi ra Facebook Messenger th\u1EA5t b\u1EA1i: ' + res.facebookError);
+                        }
                     } else {
                         alert((res && res.message) || 'G\u1EEDi tin nh\u1EAFn th\u1EA5t b\u1EA1i!');
                     }
@@ -1342,6 +1490,7 @@
             }
         });
     </script>
-    <script src="~/Scripts/admin-manual-booking.js?v=3"></script>
+    <script src="~/Scripts/admin-manual-booking.js?v=2"></script>
+    <script src="~/Scripts/admin-facebook.js?v=1"></script>
 </body>
 </html>
