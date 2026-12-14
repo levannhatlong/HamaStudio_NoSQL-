@@ -1,0 +1,16 @@
+.git
+.gitignore
+.vs
+.vscode
+.env
+.env.*
+!.env.example
+bin/
+obj/
+packages/
+HamaStudio.Web/bin/
+HamaStudio.Web/obj/
+HamaStudio.Web/App_Data/
+*.user
+*.suo
+*.log

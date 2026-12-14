@@ -1,0 +1,48 @@
+services:
+  mongo:
+    image: mongo:7
+    container_name: hamastudio-mongo
+    restart: unless-stopped
+    ports:
+      # Mở cổng 27018 trên máy host để mở bằng MongoDB Compass (tránh trùng 27017 nếu máy đã cài MongoDB)
+      - "${MONGO_HOST_PORT:-27018}:27017"
+    volumes:
+      - hama_mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: hamastudio-web
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-44345}:8080"
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      # Mặc định dùng MongoDB trong Docker; đổi sang mongodb://host.docker.internal:27017 nếu muốn nối thẳng MongoDB trên Windows
+      MONGODB_URI: ${MONGODB_URI:-mongodb://mongo:27017}
+      MONGODB_DATABASE: ${MONGODB_DATABASE:-HamaStudioDB}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
+      JWT_SECRET: ${JWT_SECRET:-HamaStudio_Docker_Default_Jwt_Secret_Key_Change_Me_2026!}
+      JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-480}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - hama_uploads:/app/wwwroot/Content/Uploads
+      - hama_dataprotection:/app/App_Data/keys
+
+volumes:
+  hama_mongo_data:
+  hama_uploads:
+  hama_dataprotection:
