@@ -259,45 +259,6 @@
             });
     }
 
-    function simulateInbound(e) {
-        if (e) e.preventDefault();
-        var name = ($('fb-sim-name') && $('fb-sim-name').value) || '';
-        var msg = ($('fb-sim-msg') && $('fb-sim-msg').value) || '';
-        if (!msg.trim()) {
-            showAlert('error', 'Nhập nội dung tin nhắn test.');
-            return;
-        }
-
-        var btn = $('fb-btn-sim');
-        if (btn) btn.disabled = true;
-
-        var fd = new FormData();
-        fd.append('senderName', name);
-        fd.append('message', msg);
-
-        fetch('/Admin/SimulateFacebookInbound', { method: 'POST', body: fd })
-            .then(function (r) { return r.json(); })
-            .then(function (res) {
-                if (btn) btn.disabled = false;
-                if (res && res.success) {
-                    if ($('fb-sim-msg')) $('fb-sim-msg').value = '';
-                    showAlert(
-                        'success',
-                        '<strong>' + escHtml(res.message) + '</strong>'
-                        + (res.aiReply ? '<div style="margin-top:6px;font-size:11.5px">AI đã tự trả lời: <em>' + escHtml(res.aiReply) + '</em></div>' : '')
-                        + '<div style="margin-top:8px"><button type="button" class="btn btn-primary btn-sm" onclick="switchSection(\'chatbox\')"><i class="bi bi-chat-dots"></i> Mở Chat box</button></div>'
-                    );
-                    if (typeof loadChatSessions === 'function') loadChatSessions(false);
-                } else {
-                    showAlert('error', escHtml((res && res.message) || 'Không thể giả lập tin nhắn.'));
-                }
-            })
-            .catch(function () {
-                if (btn) btn.disabled = false;
-                showAlert('error', 'Lỗi kết nối máy chủ.');
-            });
-    }
-
     function copyText(inputId, btnEl) {
         var el = $(inputId);
         if (!el) return;
@@ -323,7 +284,6 @@
             if ($('fb-btn-subscribe')) $('fb-btn-subscribe').addEventListener('click', subscribeWebhook);
             if ($('fb-btn-disconnect')) $('fb-btn-disconnect').addEventListener('click', disconnect);
             if ($('fb-auto-ai')) $('fb-auto-ai').addEventListener('change', toggleAutoAi);
-            if ($('fb-sim-form')) $('fb-sim-form').addEventListener('submit', simulateInbound);
             if ($('fb-btn-oauth')) {
                 $('fb-btn-oauth').addEventListener('click', function () {
                     if (!state.config || !state.config.oauthReady) {

@@ -42,6 +42,22 @@ services:
       - hama_uploads:/app/wwwroot/Content/Uploads
       - hama_dataprotection:/app/App_Data/keys
 
+  ngrok:
+    image: ngrok/ngrok:latest
+    container_name: hamastudio-ngrok
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
+    command:
+      - "http"
+      - "--url=https://${NGROK_DOMAIN}"
+      - "web:8080"
+    ports:
+      - "${NGROK_INSPECT_PORT:-4040}:4040"
+
 volumes:
   hama_mongo_data:
   hama_uploads:
