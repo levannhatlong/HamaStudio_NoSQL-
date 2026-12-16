@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -225,7 +226,13 @@ namespace HamaStudio.Helpers
             return diff == 0;
         }
 
-        public static async Task<MetaGraphOpResult> TestConnectionAsync(string pageId, string pageToken, string graphBaseUrl)
+        public static async Task<MetaGraphOpResult> TestConnectionAsync(
+            string pageId,
+            string pageToken,
+            string graphBaseUrl,
+            string appId = null,
+            string appSecret = null,
+            string existingPageName = null)
         {
             string cleanPageId = (pageId ?? "").Trim();
             string cleanToken = (pageToken ?? "").Trim();
@@ -238,24 +245,86 @@ namespace HamaStudio.Helpers
 
             try
             {
-                // 1. Lấy thông tin Page
+                string resolvedId = cleanPageId;
+                string resolvedName = (existingPageName ?? "").Trim();
+                bool verified = false;
+                string primaryError = null;
+
+                // 1. Thử lấy thông tin Page trực tiếp (cần quyền pages_read_engagement nếu có)
                 var pageReq = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/{Uri.EscapeDataString(cleanPageId)}?fields=id,name");
                 pageReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cleanToken);
                 var pageResp = await _http.SendAsync(pageReq);
                 string pageBody = await pageResp.Content.ReadAsStringAsync();
 
-                if (!pageResp.IsSuccessStatusCode)
+                if (pageResp.IsSuccessStatusCode)
+                {
+                    var pageJson = JObject.Parse(pageBody);
+                    resolvedId = pageJson["id"]?.ToString() ?? cleanPageId;
+                    resolvedName = pageJson["name"]?.ToString() ?? resolvedName;
+                    verified = true;
+                }
+                else
+                {
+                    primaryError = FormatGraphError((int)pageResp.StatusCode, pageBody);
+
+                    // 1b. Dự phòng bằng /debug_token cho Page Access Token chỉ có quyền pages_messaging (mặc định từ Messenger API Setup)
+                    string cleanAppId = (appId ?? "").Trim();
+                    string cleanAppSecret = (appSecret ?? "").Trim();
+                    if (!string.IsNullOrEmpty(cleanAppId) && !string.IsNullOrEmpty(cleanAppSecret))
+                    {
+                        string debugUrl = $"{baseUrl}/debug_token?input_token={Uri.EscapeDataString(cleanToken)}&access_token={Uri.EscapeDataString(cleanAppId + "|" + cleanAppSecret)}";
+                        var debugResp = await _http.GetAsync(debugUrl);
+                        string debugBody = await debugResp.Content.ReadAsStringAsync();
+                        if (debugResp.IsSuccessStatusCode)
+                        {
+                            var dbgData = JObject.Parse(debugBody)["data"] as JObject;
+                            bool isValid = dbgData?["is_valid"]?.Value<bool>() ?? false;
+                            string tokenType = (dbgData?["type"]?.ToString() ?? "").Trim();
+                            string profileId = (dbgData?["profile_id"]?.ToString() ?? "").Trim();
+                            string appName = (dbgData?["application"]?.ToString() ?? "").Trim();
+                            var scopes = (dbgData?["scopes"] as JArray)?.Select(s => s.ToString()).ToList() ?? new List<string>();
+
+                            if (isValid && string.Equals(tokenType, "PAGE", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (!string.IsNullOrEmpty(profileId) && !string.Equals(profileId, cleanPageId, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    return new MetaGraphOpResult
+                                    {
+                                        Success = false,
+                                        Error = $"Page Access Token thuộc về Page ID {profileId}, không khớp với Page ID bạn nhập ({cleanPageId})."
+                                    };
+                                }
+
+                                if (!scopes.Any(s => string.Equals(s, "pages_messaging", StringComparison.OrdinalIgnoreCase)))
+                                {
+                                    return new MetaGraphOpResult
+                                    {
+                                        Success = false,
+                                        Error = "Token hợp lệ nhưng chưa có quyền 'pages_messaging' để gửi/nhận tin nhắn Messenger."
+                                    };
+                                }
+
+                                if (!string.IsNullOrEmpty(profileId)) resolvedId = profileId;
+                                if (string.IsNullOrWhiteSpace(resolvedName))
+                                {
+                                    resolvedName = !string.IsNullOrWhiteSpace(appName)
+                                        ? $"{appName} (Page #{resolvedId})"
+                                        : $"Fanpage #{resolvedId}";
+                                }
+                                verified = true;
+                            }
+                        }
+                    }
+                }
+
+                if (!verified)
                 {
                     return new MetaGraphOpResult
                     {
                         Success = false,
-                        Error = FormatGraphError((int)pageResp.StatusCode, pageBody)
+                        Error = primaryError ?? "Không thể xác thực Page Access Token với Meta Graph API."
                     };
                 }
-
-                var pageJson = JObject.Parse(pageBody);
-                string resolvedId = pageJson["id"]?.ToString() ?? cleanPageId;
-                string resolvedName = pageJson["name"]?.ToString() ?? "";
 
                 // 2. Kiểm tra trạng thái subscribed_apps (không bắt buộc thành công nếu thiếu quyền, nhưng báo rõ)
                 bool subscribed = false;

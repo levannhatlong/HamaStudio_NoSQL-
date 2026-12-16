@@ -1084,7 +1084,18 @@ namespace HamaStudio.Controllers
         // ─────────────────────────────────────────────
         private string BuildBaseUrl()
         {
-            return Request != null && Request.Host.HasValue ? $"{Request.Scheme}://{Request.Host}" : "http://localhost:8080";
+            string ngrokDomain = EnvConfig.Get("NGROK_DOMAIN");
+            if (!string.IsNullOrWhiteSpace(ngrokDomain))
+            {
+                string clean = ngrokDomain.Trim().TrimEnd('/');
+                if (!clean.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+                    !clean.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                {
+                    clean = "https://" + clean;
+                }
+                return clean;
+            }
+            return Request != null && Request.Host.HasValue ? $"{Request.Scheme}://{Request.Host}" : "http://localhost:44345";
         }
 
         private FacebookChannelAccount UpsertFacebookAccount(Action<FacebookChannelAccount> mutator)
@@ -1209,7 +1220,7 @@ namespace HamaStudio.Controllers
 
             var cfg = MetaFacebookService.GetEffectiveConfig(_db);
             string token = MetaFacebookService.ResolvePageToken(cfg, cfg.PageId);
-            var res = await MetaFacebookService.TestConnectionAsync(cfg.PageId, token, cfg.GraphBaseUrl);
+            var res = await MetaFacebookService.TestConnectionAsync(cfg.PageId, token, cfg.GraphBaseUrl, cfg.AppId, cfg.AppSecret, cfg.PageName);
 
             UpsertFacebookAccount(acc =>
             {
@@ -1302,47 +1313,6 @@ namespace HamaStudio.Controllers
             });
 
             return Json(new { success = true, message = "Đã ngắt kết nối Facebook Page." });
-        }
-
-        [HttpPost]
-        public async Task<JsonResult> SimulateFacebookInbound(string senderName, string message)
-        {
-            if (!IsAdmin()) return Json(new { success = false, message = "Không có quyền truy cập." });
-
-            string cleanMsg = (message ?? "").Trim();
-            if (string.IsNullOrEmpty(cleanMsg))
-            {
-                return Json(new { success = false, message = "Vui lòng nhập nội dung tin nhắn test." });
-            }
-
-            var cfg = MetaFacebookService.GetEffectiveConfig(_db);
-            string pageId = !string.IsNullOrWhiteSpace(cfg.PageId) ? cfg.PageId : "demo_page_hamastudio";
-            string psid = "test_psid_demo";
-            string cleanSender = string.IsNullOrWhiteSpace(senderName) ? "Khách Facebook (Test)" : senderName.Trim();
-
-            var conv = ChatSessionStore.GetOrCreateFacebookConversation(pageId, psid, cleanSender);
-            ChatSessionStore.AppendMessage(conv, "user", conv.CustomerName, cleanMsg, externalMessageId: "sim_" + Guid.NewGuid().ToString("N"));
-
-            string aiReply = "";
-            bool isTakeover;
-            lock (conv) { isTakeover = conv.IsAdminTakeover; }
-
-            if (!isTakeover && cfg.AutoAiReply)
-            {
-                var aiRes = await ChatAiService.AskAsync(_db, cleanMsg, null, null, false, "vi");
-                aiReply = !string.IsNullOrWhiteSpace(aiRes?.Reply)
-                    ? aiRes.Reply
-                    : "Cảm ơn bạn đã nhắn tin cho Hama Studio!";
-                ChatSessionStore.AppendMessage(conv, "ai", "Trợ lý AI Hama", aiReply, aiRes != null && aiRes.NeedsAdminContact, aiRes?.ContactInfo);
-            }
-
-            return Json(new
-            {
-                success = true,
-                conversationId = conv.ConversationId,
-                aiReply = aiReply,
-                message = "Đã đẩy tin nhắn test từ Facebook Messenger vào Chat box."
-            });
         }
 
         [HttpGet]
