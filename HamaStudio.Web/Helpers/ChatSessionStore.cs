@@ -25,6 +25,17 @@ namespace HamaStudio.Helpers
     }
 
     [BsonIgnoreExtraElements]
+    public class ChatAiState
+    {
+        public string Status { get; set; } = "faq"; // "faq" | "collecting" | "awaiting_confirmation" | "submitted" | "handed_off"
+        public ChatBookingDraft Draft { get; set; }
+        public List<int> LastDiscussedServiceIds { get; set; } = new List<int>();
+        public string LastDiscussedDate { get; set; } = "";
+        public string LastAskedField { get; set; } = "";
+        public int ErrorStreak { get; set; }
+    }
+
+    [BsonIgnoreExtraElements]
     public class ChatConversation
     {
         [BsonId]
@@ -43,6 +54,7 @@ namespace HamaStudio.Helpers
         public bool NeedsAdminAttention { get; set; }
         public int UnreadByAdminCount { get; set; }
         public string LastDeliveryError { get; set; } = "";
+        public ChatAiState AiState { get; set; } = new ChatAiState();
 
         // Cơ chế xóa độc lập 2 phía:
         // - Khách xóa: chỉ cập nhật UserClearedBeforeId -> Admin vẫn thấy toàn bộ lịch sử
@@ -328,6 +340,7 @@ namespace HamaStudio.Helpers
                     Text = text,
                     CreatedAt = nowUtc,
                     Timestamp = nowLocal.ToString("HH:mm"),
+                    ExternalMessageId = externalMessageId,
                     NeedsAdminContact = needsAdminContact,
                     ContactInfo = contactInfo,
                     QuickLinks = quickLinks,
@@ -606,8 +619,53 @@ namespace HamaStudio.Helpers
                     : conv.NextMessageId;
 
                 conv.UserClearedBeforeId = latestId;
+                conv.AiState = new ChatAiState();
                 SaveConversation(col, conv);
                 return latestId;
+            }
+        }
+
+        public static ChatAiState GetAiState(ChatConversation conv)
+        {
+            if (conv == null) return new ChatAiState();
+            lock (_sync)
+            {
+                return conv.AiState ?? new ChatAiState();
+            }
+        }
+
+        public static void SaveAiState(ChatConversation conv, ChatAiState aiState)
+        {
+            if (conv == null || string.IsNullOrWhiteSpace(conv.ConversationId)) return;
+            lock (_sync)
+            {
+                var col = GetCollection();
+                var fresh = col.Find(c => c.ConversationId == conv.ConversationId).FirstOrDefault() ?? conv;
+                fresh.AiState = aiState ?? new ChatAiState();
+                SaveConversation(col, fresh);
+                conv.AiState = fresh.AiState;
+            }
+        }
+
+        public static List<ChatMessageRecord> GetRecentHistoryForAi(ChatConversation conv, int maxMessages = 16)
+        {
+            if (conv == null || conv.Messages == null) return new List<ChatMessageRecord>();
+            lock (_sync)
+            {
+                long floorId = string.Equals(conv.Channel, "facebook", StringComparison.OrdinalIgnoreCase)
+                    ? conv.AdminClearedBeforeId
+                    : conv.UserClearedBeforeId;
+
+                var list = conv.Messages
+                    .Where(m => m.Id > floorId && (m.Sender == "user" || m.Sender == "ai" || m.Sender == "admin"))
+                    .OrderBy(m => m.Id)
+                    .ToList();
+
+                if (list.Count > maxMessages)
+                {
+                    list = list.Skip(list.Count - maxMessages).ToList();
+                }
+                return list;
             }
         }
     }

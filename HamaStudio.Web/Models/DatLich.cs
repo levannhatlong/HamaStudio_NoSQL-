@@ -33,6 +33,20 @@ namespace HamaStudio.Models
         public decimal? TongTien { get; set; } = 0;
 
         [Column(TypeName = "decimal")]
+        public decimal PhiDiChuyen { get; set; } = 0;
+
+        public int QuangDuongKm { get; set; } = 0;
+
+        public bool CanThoaThuanPhiDiChuyenRieng { get; set; } = false;
+
+        public bool DaXacNhanPhiDiChuyen { get; set; } = false;
+
+        [Column(TypeName = "decimal")]
+        public decimal? PhiDiChuyenDaXacNhan { get; set; }
+
+        public DateTime? NgayXacNhanPhiDiChuyen { get; set; }
+
+        [Column(TypeName = "decimal")]
         public decimal? SoTienDaCoc { get; set; } = 0;
 
         [StringLength(50)]

@@ -100,6 +100,29 @@ namespace HamaStudio.Controllers
                     return View();
                 }
 
+                bool isStudioBooking = ChupTaiStudio &&
+                    (DiaDiem ?? "").Trim().StartsWith("Chụp tại Hama Studio", StringComparison.OrdinalIgnoreCase);
+                if (!isStudioBooking && (!DaDoKhoangCach || !QuangDuongKm.HasValue))
+                {
+                    return BadRequest("Vui lòng đo khoảng cách trước khi đặt lịch.");
+                }
+
+                int travelDistanceKm = isStudioBooking ? 0 : QuangDuongKm.GetValueOrDefault();
+                if (travelDistanceKm < 0)
+                {
+                    return BadRequest("Khoảng cách di chuyển không hợp lệ.");
+                }
+                bool requiresSeparateAgreement = !isStudioBooking &&
+                    TravelFeeConfirmation.RequiresSeparateAgreement(travelDistanceKm);
+
+                decimal travelFee = isStudioBooking || requiresSeparateAgreement
+                    ? 0m
+                    : (PhiDiChuyen > 0 ? Math.Round(PhiDiChuyen) : 0m);
+                if (!TravelFeeConfirmation.IsAcknowledged(travelFee, DaXacNhanPhiDiChuyen, PhiDiChuyenDaXacNhan))
+                {
+                    return BadRequest("Vui lòng xác nhận khoản phí di chuyển trước khi đặt lịch.");
+                }
+
                 // Cập nhật SĐT chuẩn hóa cho khách hàng
                 _db.KhachHangs.UpdateOne(
                     k => k.MaKhachHang == userId,
@@ -134,6 +157,12 @@ namespace HamaStudio.Controllers
                     GhiChu = finalGhiChu,
                     TrangThai = "Chờ xác nhận",
                     TongTien = TongTienThucTe,
+                    PhiDiChuyen = travelFee,
+                    QuangDuongKm = travelDistanceKm,
+                    CanThoaThuanPhiDiChuyenRieng = requiresSeparateAgreement,
+                    DaXacNhanPhiDiChuyen = travelFee > TravelFeeConfirmation.Threshold && DaXacNhanPhiDiChuyen,
+                    PhiDiChuyenDaXacNhan = travelFee > TravelFeeConfirmation.Threshold ? travelFee : (decimal?)null,
+                    NgayXacNhanPhiDiChuyen = travelFee > TravelFeeConfirmation.Threshold ? DateTime.Now : (DateTime?)null,
                     SoTienDaCoc = soTienCocChuan,
                     ChuaChotPhiDiChuyen = isTravelFeePending,
                     KhoangCachKm = KhoangCachKm,

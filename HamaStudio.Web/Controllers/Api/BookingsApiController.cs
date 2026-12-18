@@ -40,6 +40,14 @@ namespace HamaStudio.Controllers.Api
             public bool ChuaChotPhiDiChuyen { get; set; } = false;
             /// <summary>Phí di chuyển (VNĐ; tự tính theo pol_travel_200km_v5 nếu truyền KhoangCachKm).</summary>
             public decimal PhiDiChuyen { get; set; } = 0;
+            /// <summary>Khoảng cách một chiều đã đo (km); bắt buộc với địa điểm ngoài studio.</summary>
+            public int? QuangDuongKm { get; set; }
+            /// <summary>Đặt lịch chụp tại Hama Studio.</summary>
+            public bool ChupTaiStudio { get; set; }
+            /// <summary>Khách đã xác nhận khoản phí di chuyển.</summary>
+            public bool DaXacNhanPhiDiChuyen { get; set; }
+            /// <summary>Mức phí di chuyển mà khách đã xác nhận.</summary>
+            public decimal PhiDiChuyenDaXacNhan { get; set; }
             /// <summary>DatCoc (30%) hoặc ThanhToanHet (100%).</summary>
             public string HinhThucThanhToan { get; set; } = "DatCoc";
             public string PhuongThucThanhToan { get; set; } = "Chuyển khoản QR";
@@ -153,6 +161,15 @@ namespace HamaStudio.Controllers.Api
             if (!PhoneValidator.NormalizeAndValidate(req.SoDienThoai, true, out string cleanPhone, out string phoneErr))
                 return BadRequest(new { success = false, message = phoneErr });
 
+            if (!req.ChupTaiStudio && !req.QuangDuongKm.HasValue)
+                return BadRequest(new { success = false, message = "Vui lòng đo khoảng cách trước khi đặt lịch." });
+
+            int travelDistanceKm = req.ChupTaiStudio ? 0 : req.QuangDuongKm.GetValueOrDefault();
+            if (travelDistanceKm < 0)
+                return BadRequest(new { success = false, message = "Khoảng cách di chuyển không hợp lệ." });
+            bool requiresSeparateAgreement = !req.ChupTaiStudio &&
+                TravelFeeConfirmation.RequiresSeparateAgreement(travelDistanceKm);
+
             int maxSlots = dv.GioiHanTho > 0 ? dv.GioiHanTho : 1;
             var rangeStart = parsedDate.Date.AddDays(-1);
             var rangeEnd = parsedDate.Date.AddDays(2);
@@ -209,6 +226,12 @@ namespace HamaStudio.Controllers.Api
                 GhiChu = finalNote,
                 TrangThai = "Chờ xác nhận",
                 TongTien = tongTien,
+                PhiDiChuyen = travelFee,
+                QuangDuongKm = travelDistanceKm,
+                CanThoaThuanPhiDiChuyenRieng = requiresSeparateAgreement,
+                DaXacNhanPhiDiChuyen = travelFee > TravelFeeConfirmation.Threshold && req.DaXacNhanPhiDiChuyen,
+                PhiDiChuyenDaXacNhan = travelFee > TravelFeeConfirmation.Threshold ? travelFee : (decimal?)null,
+                NgayXacNhanPhiDiChuyen = travelFee > TravelFeeConfirmation.Threshold ? DateTime.Now : (DateTime?)null,
                 SoTienDaCoc = soTienCoc,
                 ChuaChotPhiDiChuyen = isTravelFeePending,
                 KhoangCachKm = req.KhoangCachKm,

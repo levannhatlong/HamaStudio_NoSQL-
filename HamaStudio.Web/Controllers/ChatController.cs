@@ -127,11 +127,10 @@ namespace HamaStudio.Controllers
 
             try
             {
-                string prevId = Session[SessionInteractionKey] as string;
                 var currentDraft = Session[SessionDraftKey] as ChatBookingDraft;
                 bool isLoggedIn = Session["UserId"] != null && !(Session["IsAdmin"] != null && (bool)Session["IsAdmin"]);
 
-                var result = await ChatAiService.AskAsync(_db, cleanMessage, prevId, currentDraft, isLoggedIn, lang);
+                var result = await ChatAiService.AskWithConversationAsync(_db, cleanMessage, conv, isLoggedIn, lang, currentDraft);
 
                 if (!string.IsNullOrWhiteSpace(result.NewInteractionId))
                 {
@@ -202,7 +201,7 @@ namespace HamaStudio.Controllers
         }
 
         [HttpPost]
-        public JsonResult ConfirmBooking(int serviceId, string date, string slot, string address)
+        public JsonResult ConfirmBooking(int serviceId, string date, string slot, string address, string customerName = null, string customerPhone = null)
         {
             if (Session["UserId"] == null)
             {
@@ -265,6 +264,12 @@ namespace HamaStudio.Controllers
                 var lastBooking = _db.DatLiches.Find(_ => true).SortByDescending(b => b.MaDatLich).Limit(1).FirstOrDefault();
                 int nextMaDatLich = (lastBooking != null ? lastBooking.MaDatLich : 0) + 1;
 
+                string contactNote = "";
+                string cleanCustomerName = (customerName ?? "").Trim();
+                string cleanCustomerPhone = (customerPhone ?? "").Trim();
+                if (!string.IsNullOrEmpty(cleanCustomerName) || !string.IsNullOrEmpty(cleanCustomerPhone))
+                    contactNote = $" | Người đặt: {cleanCustomerName} ({cleanCustomerPhone})";
+
                 var datLich = new DatLich
                 {
                     MaDatLich = nextMaDatLich,
@@ -273,7 +278,7 @@ namespace HamaStudio.Controllers
                     NgayChup = parsedDate,
                     KhungGio = cleanSlot,
                     DiaDiem = cleanAddress,
-                    GhiChu = "[Đặt lịch nhanh qua Trợ lý AI Hama Studio]",
+                    GhiChu = "[Đặt lịch nhanh qua Trợ lý AI Hama Studio]" + contactNote,
                     TrangThai = "Chờ xác nhận",
                     TongTien = svc.GiaTien,
                     SoTienDaCoc = 0,
@@ -290,6 +295,7 @@ namespace HamaStudio.Controllers
                     new ChatQuickLink { Label = "Xem lịch đã đặt", Url = "/Booking/MyBookings" }
                 };
                 var conv = ChatSessionStore.GetOrCreate(Session);
+                ChatSessionStore.SaveAiState(conv, new ChatAiState { Status = "submitted", Draft = new ChatBookingDraft { IsActive = false } });
                 var savedMsg = ChatSessionStore.AppendMessage(conv, "ai", "Trợ lý AI Hama", confirmText, false, null, links, null);
 
                 try

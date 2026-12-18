@@ -36,6 +36,8 @@ namespace HamaStudio.Controllers.Api
             [Required] public string Date { get; set; }
             [Required] public string Slot { get; set; }
             [Required] public string Address { get; set; }
+            public string CustomerName { get; set; }
+            public string CustomerPhone { get; set; }
         }
 
         private SessionFacade CreateCustomerSessionFacade()
@@ -114,9 +116,8 @@ namespace HamaStudio.Controllers.Api
                 });
             }
 
-            string prevId = session["HamaChatInteractionId"] as string;
             var draft = session["HamaChatBookingDraft"] as ChatBookingDraft;
-            var result = await ChatAiService.AskAsync(_db, clean, prevId, draft, true, req?.Lang);
+            var result = await ChatAiService.AskWithConversationAsync(_db, clean, conv, true, req?.Lang, draft);
 
             if (!string.IsNullOrWhiteSpace(result.NewInteractionId))
                 session["HamaChatInteractionId"] = result.NewInteractionId;
@@ -183,6 +184,12 @@ namespace HamaStudio.Controllers.Api
             var last = _db.DatLiches.Find(_ => true).SortByDescending(b => b.MaDatLich).Limit(1).FirstOrDefault();
             int nextId = (last != null ? last.MaDatLich : 0) + 1;
 
+            string contactNote = "";
+            string cleanCustomerName = (req.CustomerName ?? "").Trim();
+            string cleanCustomerPhone = (req.CustomerPhone ?? "").Trim();
+            if (!string.IsNullOrEmpty(cleanCustomerName) || !string.IsNullOrEmpty(cleanCustomerPhone))
+                contactNote = $" | Người đặt: {cleanCustomerName} ({cleanCustomerPhone})";
+
             var dl = new DatLich
             {
                 MaDatLich = nextId,
@@ -191,7 +198,7 @@ namespace HamaStudio.Controllers.Api
                 NgayChup = parsedDate,
                 KhungGio = cleanSlot,
                 DiaDiem = cleanAddress,
-                GhiChu = "[Đặt lịch nhanh qua Trợ lý AI - API]",
+                GhiChu = "[Đặt lịch nhanh qua Trợ lý AI - API]" + contactNote,
                 TrangThai = "Chờ xác nhận",
                 TongTien = svc.GiaTien,
                 SoTienDaCoc = 0m,
