@@ -59,7 +59,7 @@ namespace HamaStudio.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public ActionResult Index(int MaDichVu, DateTime NgayChup, string KhungGio, string DiaDiem, string GhiChu, string HinhThucThanhToan, string PhuongThucThanhToan, decimal SoTienThanhToan, decimal TongTienThucTe, string SoDienThoai, bool ChuaChotPhiDiChuyen = false, int? KhoangCachKm = null)
+        public ActionResult Index(int MaDichVu, DateTime NgayChup, string KhungGio, string DiaDiem, string GhiChu, string HinhThucThanhToan, string PhuongThucThanhToan, decimal SoTienThanhToan, decimal TongTienThucTe, string SoDienThoai, bool ChuaChotPhiDiChuyen = false, int? KhoangCachKm = null, decimal PhiDiChuyen = 0, bool DaXacNhanPhiDiChuyen = false, decimal PhiDiChuyenDaXacNhan = 0, int? QuangDuongKm = null, bool DaDoKhoangCach = false, bool ChupTaiStudio = false)
         {
             if (Session["UserId"] == null)
             {
@@ -100,25 +100,27 @@ namespace HamaStudio.Controllers
                     return View();
                 }
 
-                bool isStudioBooking = ChupTaiStudio &&
+                bool isStudioBooking = ChupTaiStudio ||
                     (DiaDiem ?? "").Trim().StartsWith("Chụp tại Hama Studio", StringComparison.OrdinalIgnoreCase);
-                if (!isStudioBooking && (!DaDoKhoangCach || !QuangDuongKm.HasValue))
-                {
-                    return BadRequest("Vui lòng đo khoảng cách trước khi đặt lịch.");
-                }
-
-                int travelDistanceKm = isStudioBooking ? 0 : QuangDuongKm.GetValueOrDefault();
-                if (travelDistanceKm < 0)
+                int? effectiveDistanceKm = isStudioBooking ? 0 : (KhoangCachKm ?? QuangDuongKm);
+                if (effectiveDistanceKm.HasValue && effectiveDistanceKm.Value < 0)
                 {
                     return BadRequest("Khoảng cách di chuyển không hợp lệ.");
                 }
-                bool requiresSeparateAgreement = !isStudioBooking &&
-                    TravelFeeConfirmation.RequiresSeparateAgreement(travelDistanceKm);
+
+                int travelDistanceKm = effectiveDistanceKm.GetValueOrDefault();
+                bool isTravelFeePending = !isStudioBooking &&
+                    (ChuaChotPhiDiChuyen || (effectiveDistanceKm.HasValue && effectiveDistanceKm.Value > TravelFeePolicy.AutoQuoteMaxKm));
+                bool requiresSeparateAgreement = isTravelFeePending ||
+                    (!isStudioBooking && effectiveDistanceKm.HasValue && TravelFeeConfirmation.RequiresSeparateAgreement(travelDistanceKm));
 
                 decimal travelFee = isStudioBooking || requiresSeparateAgreement
                     ? 0m
-                    : (PhiDiChuyen > 0 ? Math.Round(PhiDiChuyen) : 0m);
-                if (!TravelFeeConfirmation.IsAcknowledged(travelFee, DaXacNhanPhiDiChuyen, PhiDiChuyenDaXacNhan))
+                    : (PhiDiChuyen > 0
+                        ? Math.Round(PhiDiChuyen)
+                        : (effectiveDistanceKm.HasValue ? TravelFeePolicy.Calculate(effectiveDistanceKm.Value).Fee : 0m));
+
+                if (DaDoKhoangCach && !TravelFeeConfirmation.IsAcknowledged(travelFee, DaXacNhanPhiDiChuyen, PhiDiChuyenDaXacNhan))
                 {
                     return BadRequest("Vui lòng xác nhận khoản phí di chuyển trước khi đặt lịch.");
                 }
@@ -137,7 +139,6 @@ namespace HamaStudio.Controllers
                     ? Math.Round(TongTienThucTe * 0.3m)
                     : TongTienThucTe;
 
-                bool isTravelFeePending = ChuaChotPhiDiChuyen || (KhoangCachKm.HasValue && KhoangCachKm.Value > TravelFeePolicy.AutoQuoteMaxKm);
                 string finalGhiChu = (GhiChu ?? "").Trim();
                 if (isTravelFeePending && finalGhiChu.IndexOf(TravelFeePolicy.UnconfirmedNoteText, StringComparison.OrdinalIgnoreCase) < 0)
                 {
@@ -466,6 +467,50 @@ namespace HamaStudio.Controllers
             {
                 return Json(new { success = false, message = ex.Message });
             }
+        }
+
+        [HttpGet]
+        public async System.Threading.Tasks.Task<ActionResult> CalculateTravelDistance(double? lat, double? lon, string address = null)
+        {
+            var result = await GoogleMapsDistanceService.CalculateAsync(lat, lon, address);
+            if (!result.Success)
+            {
+                return Json(new
+                {
+                    success = false,
+                    message = result.ErrorMessage,
+                    provider = result.Provider,
+                    destLat = result.DestLat,
+                    destLon = result.DestLon
+                });
+            }
+
+            return Json(new
+            {
+                success = true,
+                distanceKm = result.DistanceKm,
+                distanceMeters = result.DistanceMeters,
+                distanceText = result.DistanceText,
+                durationText = result.DurationText,
+                destLat = result.DestLat,
+                destLon = result.DestLon,
+                resolvedAddress = result.ResolvedAddress,
+                resolvedProvince = result.ResolvedProvince,
+                resolvedDistrict = result.ResolvedDistrict,
+                resolvedWard = result.ResolvedWard,
+                resolvedStreet = result.ResolvedStreet,
+                provider = result.Provider,
+                usedGeminiAi = result.UsedGeminiAi,
+                warning = result.Warning,
+                quote = result.Quote == null ? null : new
+                {
+                    policyId = result.Quote.PolicyId,
+                    fee = result.Quote.Fee,
+                    locked = result.Quote.IsLockedOutOfRange,
+                    ruleType = result.Quote.RuleType,
+                    note = result.Quote.Note
+                }
+            });
         }
     }
 }

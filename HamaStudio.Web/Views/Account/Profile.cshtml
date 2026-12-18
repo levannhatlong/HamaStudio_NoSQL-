@@ -378,7 +378,7 @@
                                                     <img src="@thumbUrl" alt="@(item.DichVu?.TenDichVu)" class="rounded-3" width="44" height="44" style="object-fit: cover;" />
                                                     <div>
                                                         <p class="fw-bold mb-0 small" data-no-i18n>@(item.DichVu?.TenDichVu ?? ("Gói dịch vụ #" + item.MaDichVu))</p>
-                                                        <span class="text-muted" style="font-size: 11px;" data-no-i18n>Mã đơn: #HM@item.MaDatLich</span>
+                                                        <span class="text-muted" style="font-size: 11px;" data-no-i18n>Mã đơn: LD@(item.MaDatLich.ToString("D4"))</span>
                                                     </div>
                                                 </div>
                                             </td>
@@ -423,7 +423,7 @@
                                 </div>
                                 <div class="flex-grow-1">
                                     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                                        <strong class="small">Đơn đặt lịch #HM@item.MaDatLich — @(item.DichVu?.TenDichVu ?? "Chụp ảnh")</strong>
+                                        <strong class="small">Đơn đặt lịch LD@(item.MaDatLich.ToString("D4")) — @(item.DichVu?.TenDichVu ?? "Chụp ảnh")</strong>
                                         <span class="text-muted" style="font-size: 0.75rem;">@item.NgayChup.ToString("dd/MM/yyyy") • @item.KhungGio</span>
                                     </div>
                                     <p class="small text-muted mb-1 mt-1">

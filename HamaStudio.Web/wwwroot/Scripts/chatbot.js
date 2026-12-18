@@ -88,6 +88,14 @@
         var formEl = document.getElementById('hamaChatForm');
         var inputEl = document.getElementById('hamaChatInput');
         var sendBtn = document.getElementById('hamaChatSendBtn');
+        var uploadBtn = document.getElementById('hamaChatUploadBtn');
+        var fileInput = document.getElementById('hamaChatFileInput');
+        var imgPreviewBar = document.getElementById('hamaChatImgPreviewBar');
+        var imgPreviewThumb = document.getElementById('hamaChatImgPreviewThumb');
+        var imgPreviewName = document.getElementById('hamaChatImgPreviewName');
+        var imgRemoveBtn = document.getElementById('hamaChatImgRemoveBtn');
+        var pendingImageFile = null;
+        var pendingImageObjectUrl = null;
         var engineLabel = document.getElementById('hamaChatEngineLabel');
 
         if (!dialog || !fab || !bodyEl || !formEl) return;
@@ -299,7 +307,84 @@
                 });
         }
 
-        function appendUserMessage(text, timestamp, msgId) {
+        function clearPendingImage() {
+            pendingImageFile = null;
+            if (pendingImageObjectUrl) {
+                try { URL.revokeObjectURL(pendingImageObjectUrl); } catch (e) { }
+                pendingImageObjectUrl = null;
+            }
+            if (imgPreviewThumb) imgPreviewThumb.src = '';
+            if (imgPreviewBar) imgPreviewBar.hidden = true;
+            if (fileInput) fileInput.value = '';
+        }
+
+        function setPendingImage(file, label) {
+            if (!file) return;
+            if (!file.type || file.type.indexOf('image/') !== 0) {
+                appendSystemNotice('Vui lòng chỉ chọn hoặc dán tệp hình ảnh (JPG, PNG, GIF, WEBP).', null);
+                return;
+            }
+            if (file.size > 10 * 1024 * 1024) {
+                appendSystemNotice('Ảnh vượt quá dung lượng tối đa 10 MB.', null);
+                return;
+            }
+            clearPendingImage();
+            pendingImageFile = file;
+            pendingImageObjectUrl = URL.createObjectURL(file);
+            if (imgPreviewThumb) imgPreviewThumb.src = pendingImageObjectUrl;
+            if (imgPreviewName) imgPreviewName.textContent = label || file.name || 'Ảnh đã dán từ clipboard';
+            if (imgPreviewBar) imgPreviewBar.hidden = false;
+            if (inputEl) inputEl.focus();
+        }
+
+        if (uploadBtn && fileInput) {
+            uploadBtn.addEventListener('click', function () {
+                fileInput.click();
+            });
+            fileInput.addEventListener('change', function () {
+                if (fileInput.files && fileInput.files[0]) {
+                    setPendingImage(fileInput.files[0], fileInput.files[0].name);
+                }
+            });
+        }
+        if (imgRemoveBtn) {
+            imgRemoveBtn.addEventListener('click', clearPendingImage);
+        }
+        if (dialog) {
+            dialog.addEventListener('paste', function (e) {
+                var cd = e.clipboardData || window.clipboardData;
+                if (!cd || !cd.items) return;
+                for (var i = 0; i < cd.items.length; i++) {
+                    var item = cd.items[i];
+                    if (item && item.type && item.type.indexOf('image/') === 0) {
+                        var file = item.getAsFile();
+                        if (file) {
+                            e.preventDefault();
+                            setPendingImage(file, 'Ảnh vừa dán (Clipboard)');
+                            break;
+                        }
+                    }
+                }
+            });
+        }
+
+        function appendImageToBubble(bubble, imageUrl) {
+            if (!imageUrl) return;
+            var link = document.createElement('a');
+            link.href = imageUrl;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.className = 'hama-chat-msg-img-link';
+            var img = document.createElement('img');
+            img.src = imageUrl;
+            img.alt = 'Ảnh đính kèm';
+            img.className = 'hama-chat-msg-img';
+            img.loading = 'lazy';
+            link.appendChild(img);
+            bubble.appendChild(link);
+        }
+
+        function appendUserMessage(text, timestamp, msgId, imageUrl) {
             if (msgId && renderedIds[msgId]) return;
             if (msgId) renderedIds[msgId] = true;
 
@@ -307,7 +392,14 @@
             wrap.className = 'hama-chat-msg user';
             var bubble = document.createElement('div');
             bubble.className = 'hama-chat-bubble';
-            bubble.textContent = text;
+            if (imageUrl) {
+                appendImageToBubble(bubble, imageUrl);
+            }
+            if (text) {
+                var txtDiv = document.createElement('div');
+                txtDiv.textContent = text;
+                bubble.appendChild(txtDiv);
+            }
             wrap.appendChild(bubble);
             if (timestamp) {
                 var t = document.createElement('span');
@@ -333,7 +425,7 @@
             scrollToBottom();
         }
 
-        function appendAdminMessage(text, senderName, timestamp, msgId) {
+        function appendAdminMessage(text, senderName, timestamp, msgId, imageUrl) {
             if (msgId && renderedIds[msgId]) return;
             if (msgId) renderedIds[msgId] = true;
 
@@ -347,7 +439,14 @@
 
             var bubble = document.createElement('div');
             bubble.className = 'hama-chat-bubble';
-            bubble.innerHTML = formatBotMarkdown(text);
+            if (imageUrl) {
+                appendImageToBubble(bubble, imageUrl);
+            }
+            if (text) {
+                var txtDiv = document.createElement('div');
+                txtDiv.innerHTML = formatBotMarkdown(text);
+                bubble.appendChild(txtDiv);
+            }
             wrap.appendChild(bubble);
 
             if (timestamp) {
@@ -555,9 +654,9 @@
                 if (renderedIds[m.Id]) return;
 
                 if (m.Sender === 'user') {
-                    appendUserMessage(m.Text, m.Timestamp, m.Id);
+                    appendUserMessage(m.Text, m.Timestamp, m.Id, m.ImageUrl);
                 } else if (m.Sender === 'admin') {
-                    appendAdminMessage(m.Text, m.SenderName, m.Timestamp, m.Id);
+                    appendAdminMessage(m.Text, m.SenderName, m.Timestamp, m.Id, m.ImageUrl);
                     addedNonUser++;
                 } else if (m.Sender === 'system') {
                     appendSystemNotice(m.Text, m.Id);
@@ -612,12 +711,14 @@
             if (t) t.remove();
         }
 
-        function sendQuestion(text) {
+        async function sendQuestion(text) {
             var q = (text || '').trim();
-            if (!q || isSending) return;
+            var fileToSend = pendingImageFile;
+            if ((!q && !fileToSend) || isSending) return;
 
             isSending = true;
             if (sendBtn) sendBtn.disabled = true;
+            if (uploadBtn) uploadBtn.disabled = true;
             if (inputEl) inputEl.value = '';
 
             if (suggBox && !suggBox.classList.contains('collapsed')) {
@@ -628,7 +729,32 @@
                 }
             }
 
-            appendUserMessage(q, null, null);
+            var uploadedImageUrl = '';
+            if (fileToSend) {
+                try {
+                    var upFd = new FormData();
+                    upFd.append('file', fileToSend, fileToSend.name || 'pasted-image.png');
+                    var upRes = await fetch('/Chat/UploadImage', { method: 'POST', body: upFd });
+                    var upJson = await upRes.json();
+                    if (!upJson || !upJson.success || !upJson.imageUrl) {
+                        isSending = false;
+                        if (sendBtn) sendBtn.disabled = false;
+                        if (uploadBtn) uploadBtn.disabled = false;
+                        appendSystemNotice((upJson && upJson.message) || 'Tải ảnh lên thất bại. Vui lòng thử lại.', null);
+                        return;
+                    }
+                    uploadedImageUrl = upJson.imageUrl;
+                    clearPendingImage();
+                } catch (err) {
+                    isSending = false;
+                    if (sendBtn) sendBtn.disabled = false;
+                    if (uploadBtn) uploadBtn.disabled = false;
+                    appendSystemNotice('Lỗi kết nối khi tải ảnh lên. Vui lòng thử lại.', null);
+                    return;
+                }
+            }
+
+            appendUserMessage(q, null, null, uploadedImageUrl);
             if (!isAdminTakeover) {
                 appendTyping();
             }
@@ -643,13 +769,16 @@
             fetch('/Chat/Ask', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
-                body: 'message=' + encodeURIComponent(q) + '&lang=' + encodeURIComponent(currentLang)
+                body: 'message=' + encodeURIComponent(q)
+                    + '&lang=' + encodeURIComponent(currentLang)
+                    + (uploadedImageUrl ? '&imageUrl=' + encodeURIComponent(uploadedImageUrl) : '')
             })
             .then(function (r) { return r.json(); })
             .then(function (res) {
                 removeTyping();
                 isSending = false;
                 if (sendBtn) sendBtn.disabled = false;
+                if (uploadBtn) uploadBtn.disabled = false;
 
                 if (res && res.success) {
                     if (res.userMessageId) {
@@ -696,6 +825,7 @@
                 removeTyping();
                 isSending = false;
                 if (sendBtn) sendBtn.disabled = false;
+                if (uploadBtn) uploadBtn.disabled = false;
                 appendBotMessage('Mất kết nối tạm thời tới trợ lý AI. Bạn vui lòng thử lại hoặc liên hệ trực tiếp Admin nhé!', [], true, {
                     Phone: '+84 336 486 377',
                     PhoneRaw: '+84336486377',

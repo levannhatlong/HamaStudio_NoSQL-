@@ -455,8 +455,17 @@
                             </div>
                         </div>
 
+                        <div id="chatbox-img-preview" style="display:none;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid #eee;background:#faf8f5">
+                            <img id="chatbox-img-thumb" src="" alt="Ảnh đính kèm" style="width:44px;height:44px;object-fit:cover;border-radius:8px;border:1px solid #ddd" />
+                            <span id="chatbox-img-name" style="flex:1;font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Ảnh đính kèm</span>
+                            <button type="button" class="btn btn-sm btn-outline-danger" onclick="clearAdminChatImage()" title="Xóa ảnh"><i class="bi bi-x-lg"></i></button>
+                        </div>
                         <form class="chatbox-composer" id="chatbox-composer" style="display:none" onsubmit="sendAdminChat(event)">
-                            <input type="text" id="chatbox-reply-input" placeholder="Nhập tin nhắn trả lời trực tiếp cho khách hàng (tự động bật chế độ Admin)..." autocomplete="off" />
+                            <input type="file" id="chatbox-file-input" accept="image/jpeg,image/png,image/gif,image/webp" style="display:none" onchange="onAdminChatFileChange(this)" />
+                            <button type="button" id="chatbox-upload-btn" class="btn btn-outline-secondary btn-sm" style="height:38px;padding:0 12px" onclick="document.getElementById('chatbox-file-input').click()" title="Tải ảnh hoặc dán ảnh (Ctrl+V)">
+                                <i class="bi bi-image"></i>
+                            </button>
+                            <input type="text" id="chatbox-reply-input" placeholder="Nhập tin nhắn hoặc dán ảnh (Ctrl+V) để gửi khách hàng..." autocomplete="off" onpaste="onAdminChatPaste(event)" />
                             <button type="submit" id="chatbox-send-btn" class="btn btn-primary btn-sm" style="height:38px;padding:0 16px">
                                 <i class="bi bi-send"></i> Gửi
                             </button>
@@ -981,7 +990,10 @@
                                 : (role === 'admin' ? ('<i class="bi bi-headset"></i> ' + escHtml(m.SenderName || 'Admin')) : ('<i class="bi bi-stars"></i> ' + escHtml(m.SenderName || 'Tr\u1EE3 l\u00FD AI')));
                             html += '<div class="admin-msg-row ' + role + '">';
                             html += '<div class="admin-msg-meta">' + label + ' \u2022 ' + escHtml(m.Timestamp || '') + '</div>';
-                            html += '<div class="admin-msg-bubble">' + escHtml(m.Text || '') + '</div>';
+                            var imgHtml = m.ImageUrl
+                                ? ('<a href="' + escHtml(m.ImageUrl) + '" target="_blank" rel="noopener noreferrer" style="display:block;margin-bottom:' + (m.Text ? '6px' : '0') + '"><img src="' + escHtml(m.ImageUrl) + '" alt="\u1EA2nh \u0111\u00EDnh k\u00E8m" style="max-width:220px;max-height:220px;border-radius:10px;object-fit:cover;border:1px solid rgba(0,0,0,0.12)" /></a>')
+                                : '';
+                            html += '<div class="admin-msg-bubble">' + imgHtml + (m.Text ? ('<div>' + escHtml(m.Text) + '</div>') : '') + '</div>';
                             html += '</div>';
                         }
                     });
@@ -1011,18 +1023,79 @@
                 });
         }
 
-        function sendAdminChat(e) {
+        var adminPendingChatFile = null;
+        var adminPendingChatUrl = null;
+        function clearAdminChatImage() {
+            adminPendingChatFile = null;
+            if (adminPendingChatUrl) { try { URL.revokeObjectURL(adminPendingChatUrl); } catch (e) { } adminPendingChatUrl = null; }
+            var p = document.getElementById('chatbox-img-preview');
+            var fi = document.getElementById('chatbox-file-input');
+            if (p) p.style.display = 'none';
+            if (fi) fi.value = '';
+        }
+        function setAdminChatImage(file, label) {
+            if (!file || !file.type || file.type.indexOf('image/') !== 0) return;
+            if (file.size > 10 * 1024 * 1024) { alert('\u1EA2nh v\u01B0\u1EE3t qu\u00E1 10 MB.'); return; }
+            clearAdminChatImage();
+            adminPendingChatFile = file;
+            adminPendingChatUrl = URL.createObjectURL(file);
+            var thumb = document.getElementById('chatbox-img-thumb');
+            var nameEl = document.getElementById('chatbox-img-name');
+            var p = document.getElementById('chatbox-img-preview');
+            if (thumb) thumb.src = adminPendingChatUrl;
+            if (nameEl) nameEl.textContent = label || file.name || '\u1EA2nh \u0111\u00E3 d\u00E1n';
+            if (p) p.style.display = 'flex';
+        }
+        function onAdminChatFileChange(input) {
+            if (input && input.files && input.files[0]) setAdminChatImage(input.files[0], input.files[0].name);
+        }
+        function onAdminChatPaste(e) {
+            var cd = e.clipboardData || window.clipboardData;
+            if (!cd || !cd.items) return;
+            for (var i = 0; i < cd.items.length; i++) {
+                var item = cd.items[i];
+                if (item && item.type && item.type.indexOf('image/') === 0) {
+                    var f = item.getAsFile();
+                    if (f) { e.preventDefault(); setAdminChatImage(f, '\u1EA2nh v\u1EEBa d\u00E1n (Clipboard)'); break; }
+                }
+            }
+        }
+
+        async function sendAdminChat(e) {
             if (e) e.preventDefault();
             if (!activeChatId) return;
             var input = document.getElementById('chatbox-reply-input');
             var btn = document.getElementById('chatbox-send-btn');
             var txt = input ? input.value.trim() : '';
-            if (!txt) return;
+            var fileToSend = adminPendingChatFile;
+            if (!txt && !fileToSend) return;
 
             if (btn) btn.disabled = true;
+            var uploadedImg = '';
+            if (fileToSend) {
+                try {
+                    var ufd = new FormData();
+                    ufd.append('file', fileToSend, fileToSend.name || 'admin-pasted.png');
+                    var uRes = await fetch('/Admin/UploadChatImage', { method: 'POST', body: ufd });
+                    var uJson = await uRes.json();
+                    if (!uJson || !uJson.success || !uJson.imageUrl) {
+                        if (btn) btn.disabled = false;
+                        alert((uJson && uJson.message) || 'T\u1EA3i \u1EA3nh l\u00EAn th\u1EA5t b\u1EA1i!');
+                        return;
+                    }
+                    uploadedImg = uJson.imageUrl;
+                    clearAdminChatImage();
+                } catch (err) {
+                    if (btn) btn.disabled = false;
+                    alert('L\u1ED7i k\u1EBFt n\u1ED1i khi t\u1EA3i \u1EA3nh.');
+                    return;
+                }
+            }
+
             var fd = new FormData();
             fd.append('conversationId', activeChatId);
             fd.append('message', txt);
+            if (uploadedImg) fd.append('imageUrl', uploadedImg);
             fetch('/Admin/SendAdminChatReply', { method: 'POST', body: fd })
                 .then(function (r) { return r.json(); })
                 .then(function (res) {

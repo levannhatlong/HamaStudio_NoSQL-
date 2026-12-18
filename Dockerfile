@@ -26,7 +26,7 @@ ENV ASPNETCORE_URLS=http://+:8080 \
 
 COPY --from=build /app/publish ./
 
-RUN mkdir -p /app/App_Data/keys /app/wwwroot/Content/Uploads/Portfolio /app/wwwroot/Content/Uploads/DichVu \
+RUN mkdir -p /app/App_Data/keys /app/wwwroot/Content/Uploads/Portfolio /app/wwwroot/Content/Uploads/DichVu /app/wwwroot/Content/Uploads/Chat \
     && chown -R app:app /app
 
 USER app

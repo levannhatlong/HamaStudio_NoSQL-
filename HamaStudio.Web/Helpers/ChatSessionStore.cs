@@ -15,6 +15,7 @@ namespace HamaStudio.Helpers
         public string Sender { get; set; } // "user" | "ai" | "admin" | "system"
         public string SenderName { get; set; }
         public string Text { get; set; }
+        public string ImageUrl { get; set; }
         public string Timestamp { get; set; }
         public DateTime CreatedAt { get; set; }
         public string ExternalMessageId { get; set; }
@@ -319,7 +320,8 @@ namespace HamaStudio.Helpers
             AdminContactInfo contactInfo = null,
             List<ChatQuickLink> quickLinks = null,
             ChatBookingProposal bookingProposal = null,
-            string externalMessageId = null)
+            string externalMessageId = null,
+            string imageUrl = null)
         {
             if (conv == null || string.IsNullOrWhiteSpace(conv.ConversationId)) return null;
 
@@ -338,6 +340,7 @@ namespace HamaStudio.Helpers
                     Sender = sender,
                     SenderName = senderName,
                     Text = text,
+                    ImageUrl = string.IsNullOrWhiteSpace(imageUrl) ? null : imageUrl.Trim(),
                     CreatedAt = nowUtc,
                     Timestamp = nowLocal.ToString("HH:mm"),
                     ExternalMessageId = externalMessageId,
@@ -474,12 +477,13 @@ namespace HamaStudio.Helpers
                     conv.AssignedAdminName,
                     conv.NeedsAdminAttention,
                     conv.LastDeliveryError,
-                    Messages = conv.Messages.Select(m => new
+                    Messages = visibleMsgs.Select(m => new
                     {
                         m.Id,
                         m.Sender,
                         m.SenderName,
                         m.Text,
+                        m.ImageUrl,
                         m.Timestamp,
                         m.NeedsAdminContact,
                         m.BookingProposal
@@ -525,9 +529,10 @@ namespace HamaStudio.Helpers
             return true;
         }
 
-        public static ChatMessageRecord SendAdminReply(string conversationId, string adminName, string messageText)
+        public static ChatMessageRecord SendAdminReply(string conversationId, string adminName, string messageText, string imageUrl = null)
         {
-            if (string.IsNullOrWhiteSpace(conversationId) || string.IsNullOrWhiteSpace(messageText)) return null;
+            if (string.IsNullOrWhiteSpace(conversationId) ||
+                (string.IsNullOrWhiteSpace(messageText) && string.IsNullOrWhiteSpace(imageUrl))) return null;
             string cleanId = conversationId.Trim();
             string cleanAdmin = string.IsNullOrWhiteSpace(adminName) ? "Admin Hama Studio" : adminName.Trim();
 
@@ -560,7 +565,7 @@ namespace HamaStudio.Helpers
                 AppendMessage(conv, "system", "Hệ thống", $"Admin {cleanAdmin} đã tham gia cuộc trò chuyện để hỗ trợ bạn trực tiếp.");
             }
 
-            return AppendMessage(conv, "admin", "Admin " + cleanAdmin, messageText.Trim());
+            return AppendMessage(conv, "admin", "Admin " + cleanAdmin, (messageText ?? "").Trim(), false, null, null, null, null, imageUrl);
         }
 
         /// <summary>

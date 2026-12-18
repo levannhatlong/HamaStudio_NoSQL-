@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using HamaStudio.Infrastructure;
 using HamaStudio.Helpers;
@@ -78,6 +80,7 @@ namespace HamaStudio.Controllers
                     m.Sender,
                     m.SenderName,
                     m.Text,
+                    m.ImageUrl,
                     m.Timestamp,
                     m.NeedsAdminContact,
                     m.ContactInfo,
@@ -88,12 +91,64 @@ namespace HamaStudio.Controllers
         }
 
         [HttpPost]
-        public async Task<JsonResult> Ask(string message, string lang)
+        public async Task<JsonResult> UploadImage(IFormFile file)
+        {
+            if (file == null || file.Length == 0)
+            {
+                return Json(new { success = false, message = "Vui lòng chọn hoặc dán một hình ảnh hợp lệ." });
+            }
+
+            if (file.Length > 10 * 1024 * 1024)
+            {
+                return Json(new { success = false, message = "Ảnh vượt quá dung lượng tối đa 10 MB." });
+            }
+
+            string ext = Path.GetExtension(file.FileName ?? "").ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(ext))
+            {
+                string ct = (file.ContentType ?? "").ToLowerInvariant();
+                if (ct.Contains("png")) ext = ".png";
+                else if (ct.Contains("webp")) ext = ".webp";
+                else if (ct.Contains("gif")) ext = ".gif";
+                else ext = ".jpg";
+            }
+
+            var allowed = new[] { ".jpg", ".jpeg", ".png", ".gif", ".webp" };
+            if (!allowed.Contains(ext))
+            {
+                return Json(new { success = false, message = "Chỉ hỗ trợ định dạng ảnh JPG, PNG, GIF, WEBP." });
+            }
+
+            string folder = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "Content", "Uploads", "Chat");
+            Directory.CreateDirectory(folder);
+
+            string fileName = "chat_" + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + "_" + Guid.NewGuid().ToString("N").Substring(0, 8) + ext;
+            string fullPath = Path.Combine(folder, fileName);
+            using (var stream = new FileStream(fullPath, FileMode.Create))
+            {
+                await file.CopyToAsync(stream);
+            }
+
+            return Json(new
+            {
+                success = true,
+                imageUrl = "/Content/Uploads/Chat/" + fileName
+            });
+        }
+
+        [HttpPost]
+        public async Task<JsonResult> Ask(string message, string lang, string imageUrl = null)
         {
             string cleanMessage = (message ?? "").Trim();
-            if (string.IsNullOrEmpty(cleanMessage))
+            string cleanImageUrl = (imageUrl ?? "").Trim();
+            if (!string.IsNullOrEmpty(cleanImageUrl) && !cleanImageUrl.StartsWith("/Content/Uploads/Chat/", StringComparison.OrdinalIgnoreCase))
             {
-                return Json(new { success = false, message = "Vui lòng nhập câu hỏi của bạn." });
+                cleanImageUrl = "";
+            }
+
+            if (string.IsNullOrEmpty(cleanMessage) && string.IsNullOrEmpty(cleanImageUrl))
+            {
+                return Json(new { success = false, message = "Vui lòng nhập câu hỏi hoặc chọn ảnh để gửi." });
             }
 
             if (cleanMessage.Length > 1000)
@@ -102,7 +157,7 @@ namespace HamaStudio.Controllers
             }
 
             var conv = ChatSessionStore.GetOrCreate(Session);
-            var userMsg = ChatSessionStore.AppendMessage(conv, "user", conv.CustomerName, cleanMessage);
+            var userMsg = ChatSessionStore.AppendMessage(conv, "user", conv.CustomerName, cleanMessage, false, null, null, null, null, cleanImageUrl);
 
             // Nếu Admin đang can thiệp trả lời thủ công -> KHÔNG cho AI tự động ngắt lời
             bool isAdminTakeover;
@@ -121,7 +176,8 @@ namespace HamaStudio.Controllers
                     handledByAdmin = true,
                     isAdminTakeover = true,
                     assignedAdminName = assignedAdmin,
-                    userMessageId = userMsg != null ? userMsg.Id : 0
+                    userMessageId = userMsg != null ? userMsg.Id : 0,
+                    userImageUrl = cleanImageUrl
                 });
             }
 
@@ -130,7 +186,8 @@ namespace HamaStudio.Controllers
                 var currentDraft = Session[SessionDraftKey] as ChatBookingDraft;
                 bool isLoggedIn = Session["UserId"] != null && !(Session["IsAdmin"] != null && (bool)Session["IsAdmin"]);
 
-                var result = await ChatAiService.AskWithConversationAsync(_db, cleanMessage, conv, isLoggedIn, lang, currentDraft);
+                string aiInput = string.IsNullOrEmpty(cleanMessage) ? "[Khách hàng gửi hình ảnh]" : cleanMessage;
+                var result = await ChatAiService.AskWithConversationAsync(_db, aiInput, conv, isLoggedIn, lang, currentDraft);
 
                 if (!string.IsNullOrWhiteSpace(result.NewInteractionId))
                 {
@@ -288,7 +345,7 @@ namespace HamaStudio.Controllers
                 _db.DatLiches.InsertOne(datLich);
                 Session.Remove(SessionDraftKey);
 
-                string confirmText = $"Đặt lịch thành công! Mã đơn của bạn là **#HM{datLich.MaDatLich:D4}** ({svc.TenDichVu} — {parsedDate:dd/MM/yyyy} lúc {cleanSlot}). Bạn có thể thanh toán ngay hoặc quản lý đơn trong **Lịch đã đặt**.";
+                string confirmText = $"Đặt lịch thành công! Mã đơn của bạn là **LD{datLich.MaDatLich:D4}** ({svc.TenDichVu} — {parsedDate:dd/MM/yyyy} lúc {cleanSlot}). Bạn có thể thanh toán ngay hoặc quản lý đơn trong **Lịch đã đặt**.";
                 var links = new List<ChatQuickLink>
                 {
                     new ChatQuickLink { Label = "Thanh toán ngay", Url = "/Booking/PayRemaining/" + datLich.MaDatLich },
