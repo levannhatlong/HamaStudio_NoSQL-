@@ -369,7 +369,9 @@
             var body = 'serviceId=' + encodeURIComponent(proposal.MaDichVu)
                 + '&date=' + encodeURIComponent(proposal.NgayChup)
                 + '&slot=' + encodeURIComponent(proposal.KhungGio)
-                + '&address=' + encodeURIComponent(proposal.DiaDiem);
+                + '&address=' + encodeURIComponent(proposal.DiaDiem)
+                + '&customerName=' + encodeURIComponent(proposal.TenKhach || '')
+                + '&customerPhone=' + encodeURIComponent(proposal.SoDienThoai || '');
 
             fetch('/Chat/ConfirmBooking', {
                 method: 'POST',
@@ -438,6 +440,8 @@
                 '<div class="hama-booking-row"><span class="hama-booking-label">Ngày chụp</span><span class="hama-booking-val">' + escapeHtml(proposal.NgayChupDisplay) + '</span></div>' +
                 '<div class="hama-booking-row"><span class="hama-booking-label">Khung giờ</span><span class="hama-booking-val">' + escapeHtml(proposal.KhungGio) + '</span></div>' +
                 '<div class="hama-booking-row"><span class="hama-booking-label">Địa điểm</span><span class="hama-booking-val">' + escapeHtml(proposal.DiaDiem) + '</span></div>' +
+                (proposal.TenKhach ? '<div class="hama-booking-row"><span class="hama-booking-label">Người đặt</span><span class="hama-booking-val">' + escapeHtml(proposal.TenKhach) + '</span></div>' : '') +
+                (proposal.SoDienThoai ? '<div class="hama-booking-row"><span class="hama-booking-label">Số điện thoại</span><span class="hama-booking-val">' + escapeHtml(proposal.SoDienThoai) + '</span></div>' : '') +
                 '<div class="hama-booking-row"><span class="hama-booking-label">Giá gói dự kiến</span><span class="hama-booking-val hama-booking-price">' + escapeHtml(proposal.GiaTienText) + '</span></div>';
 
             if (!proposal.IsSlotAvailable && proposal.AlternativeSlots && proposal.AlternativeSlots.length > 0) {

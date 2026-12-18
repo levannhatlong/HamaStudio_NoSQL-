@@ -167,7 +167,7 @@ namespace HamaStudio.Controllers
 
             try
             {
-                var aiRes = await ChatAiService.AskAsync(_db, text, null, null, false, "vi");
+                var aiRes = await ChatAiService.AskWithConversationAsync(_db, text, conv, false, "vi");
                 string replyText = !string.IsNullOrWhiteSpace(aiRes?.Reply)
                     ? aiRes.Reply
                     : "Cảm ơn bạn đã nhắn tin cho Hama Studio! Nhân viên tư vấn sẽ phản hồi bạn ngay ạ.";
