@@ -310,6 +310,19 @@
 </div>
 
 <div class="container pb-5">
+    @if (TempData["TravelFeeWarning"] != null)
+    {
+        <div class="alert alert-danger border-0 shadow-sm rounded-3 mb-4 d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3" role="alert">
+            <div>
+                <div class="fw-bold mb-1"><i class="bi bi-exclamation-triangle-fill me-2"></i>Liên hệ Studio ngay</div>
+                <div class="small">@TempData["TravelFeeWarning"]</div>
+            </div>
+            <div class="d-flex gap-2 flex-shrink-0">
+                <button type="button" class="btn btn-sm btn-danger" onclick="var f=document.getElementById('hamaChatFab');if(f)f.click();"><i class="bi bi-chat-dots-fill me-1"></i>Chat với Studio</button>
+                <a href="/Home/About#contact-section" class="btn btn-sm btn-outline-danger"><i class="bi bi-telephone me-1"></i>Liên hệ</a>
+            </div>
+        </div>
+    }
     <!-- Status Filter Navigation Tabs -->
     <div class="d-flex justify-content-center gap-2 mb-5 flex-wrap" id="statusTabsContainer">
         <button class="status-tab active" data-status="all">Tất cả</button>
@@ -388,6 +401,23 @@
                                     }
                                 </span>
                             </div>
+
+                            @{
+                                bool chuaChotPhi = item.ChuaChotPhiDiChuyen ||
+                                    (!string.IsNullOrEmpty(item.GhiChu) && item.GhiChu.IndexOf("Chưa chốt phí phụ thu di chuyển", StringComparison.OrdinalIgnoreCase) >= 0);
+                            }
+                            @if (chuaChotPhi)
+                            {
+                                <div class="p-2 rounded-3 mb-3 small border border-danger border-opacity-25 bg-danger bg-opacity-10">
+                                    <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+                                        <span class="badge bg-danger"><i class="bi bi-exclamation-triangle-fill me-1"></i>Liên hệ Studio ngay</span>
+                                        <button type="button" class="btn btn-link btn-sm p-0 text-danger fw-bold text-decoration-none" style="font-size:0.75rem;" onclick="var f=document.getElementById('hamaChatFab');if(f)f.click();">Chat Admin &rarr;</button>
+                                    </div>
+                                    <div class="text-danger fw-semibold" style="font-size:0.78rem;">
+                                        <i class="bi bi-lock-fill me-1"></i>Chưa chốt phí phụ thu di chuyển@(item.KhoangCachKm.HasValue ? $" ({item.KhoangCachKm.Value} km)" : "")
+                                    </div>
+                                </div>
+                            }
 
                             <!-- Đánh giá hiển thị nếu có -->
                             @if (item.DanhGias != null && item.DanhGias.Any())

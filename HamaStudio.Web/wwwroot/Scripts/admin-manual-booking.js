@@ -896,13 +896,23 @@
 
             var km = Math.round(rData.routes[0].distance / 1000);
             state.distanceKm = km;
-            var fee = km <= 10 ? 0 : (km - 10) * 10000;
+            var fee = 0;
+            var isOverMax = km > 200;
+            if (!isOverMax) {
+                if (km <= 10) fee = 0;
+                else if (km <= 30) fee = Math.min(120000, (km - 10) * 6000);
+                else if (km <= 60) fee = 500000;
+                else if (km <= 120) fee = 900000;
+                else fee = 1600000;
+            }
             state.travelFee = fee;
             var feeInput = $('mb-travel-fee');
             if (feeInput) feeInput.value = String(fee);
 
             if (distBox) {
-                if (fee === 0) {
+                if (isOverMax) {
+                    distBox.innerHTML = '<span style="color:var(--red);font-weight:700"><i class="bi bi-lock-fill"></i> Khoảng cách: ' + km + ' km (vượt 200 km) — Khóa tự động tính phí. Admin vui lòng chốt & nhập phí phụ thu thỏa thuận bên dưới (hoặc để 0 nếu chưa chốt).</span>';
+                } else if (fee === 0) {
                     distBox.innerHTML = '<span style="color:var(--green);font-weight:700"><i class="bi bi-check-circle-fill"></i> Khoảng cách: ' + km + ' km — Miễn phí di chuyển</span>';
                 } else {
                     distBox.innerHTML = '<span style="color:#9a6b16;font-weight:700"><i class="bi bi-geo-alt-fill"></i> Khoảng cách: ' + km + ' km — Phí di chuyển: ' + fmtMoney(fee) + '</span>';

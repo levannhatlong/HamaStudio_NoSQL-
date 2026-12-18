@@ -516,6 +516,8 @@
         <input type="hidden" id="hPhuongThucThanhToan" name="PhuongThucThanhToan" value="Chuyển khoản QR" />
         <input type="hidden" id="hSoTienThanhToan" name="SoTienThanhToan" value="0" />
         <input type="hidden" id="hTongTienThucTe" name="TongTienThucTe" value="0" />
+        <input type="hidden" id="hChuaChotPhiDiChuyen" name="ChuaChotPhiDiChuyen" value="false" />
+        <input type="hidden" id="hKhoangCachKm" name="KhoangCachKm" value="" />
 
         <!-- ==================== STEP 1: FILL INFO ==================== -->
         <div id="step1Container">
@@ -728,6 +730,9 @@
                             <div class="d-flex justify-content-between align-items-center">
                                 <span class="fw-bold">TỔNG CỘNG</span>
                                 <span id="sumTotal" class="fw-bold text-dark fs-5">0 ₫</span>
+                            </div>
+                            <div id="sumTravelLockedNote" class="small text-danger mt-2 p-2 rounded-2 bg-danger bg-opacity-10 border border-danger border-opacity-25" style="display:none;">
+                                <i class="bi bi-lock-fill me-1"></i><strong>Chưa chốt phí phụ thu di chuyển.</strong> Bạn vẫn có thể đặt lịch giữ chỗ trước và liên hệ Studio ngay sau khi đặt để chốt phí phụ thu.
                             </div>
                         </div>
 
@@ -1255,19 +1260,28 @@
             totalPrice = basePrice + extra + travelFee;
             depositPrice = Math.round(totalPrice * 0.3);
 
-            // Ghi giá trị Tổng Tiền Thực Tế để lưu vào Database
+            // Ghi giá trị Tổng Tiền Thực Tế & trạng thái phí di chuyển để lưu vào Database
             document.getElementById('hTongTienThucTe').value = totalPrice;
+            var hLocked = document.getElementById('hChuaChotPhiDiChuyen');
+            if (hLocked) hLocked.value = travelFeeLocked ? 'true' : 'false';
+            var hKm = document.getElementById('hKhoangCachKm');
+            if (hKm) hKm.value = travelDistance > 0 ? String(travelDistance) : '';
 
             var basePriceEl = document.getElementById('sumBasePrice');
             if (basePriceEl) basePriceEl.textContent = basePrice.toLocaleString() + ' ₫';
             document.getElementById('sumExtra').textContent = extra.toLocaleString() + ' ₫';
-            
-            var feeDisplay = travelFee > 0 ? travelFee.toLocaleString() + ' ₫' : 'Miễn phí';
-            document.getElementById('sumTravelFee').textContent = feeDisplay;
-            if (travelFee > 0) {
-                document.getElementById('sumTravelFee').className = "fw-bold text-danger";
+
+            var sumTravelEl = document.getElementById('sumTravelFee');
+            var lockedNoteEl = document.getElementById('sumTravelLockedNote');
+            if (travelFeeLocked) {
+                sumTravelEl.innerHTML = '<i class="bi bi-lock-fill me-1"></i>Chưa chốt (Liên hệ Admin)';
+                sumTravelEl.className = "fw-bold text-danger";
+                if (lockedNoteEl) lockedNoteEl.style.display = 'block';
             } else {
-                document.getElementById('sumTravelFee').className = "fw-bold text-success";
+                var feeDisplay = travelFee > 0 ? travelFee.toLocaleString() + ' ₫' : 'Miễn phí';
+                sumTravelEl.textContent = feeDisplay;
+                sumTravelEl.className = travelFee > 0 ? "fw-bold text-danger" : "fw-bold text-success";
+                if (lockedNoteEl) lockedNoteEl.style.display = 'none';
             }
             
             document.getElementById('sumTotal').textContent = totalPrice.toLocaleString() + ' ₫';
@@ -1307,6 +1321,7 @@
 
                 travelFee = 0;
                 travelDistance = 0;
+                travelFeeLocked = false;
                 travelNote = 'Chụp tại Hama Studio (Miễn phí di chuyển)';
                 isDistanceCalculated = true;
                 var distEl = document.getElementById('sumDistance');
@@ -1320,6 +1335,7 @@
                 isDistanceCalculated = false;
                 travelFee = 0;
                 travelDistance = 0;
+                travelFeeLocked = false;
                 travelNote = '';
                 var distEl2 = document.getElementById('sumDistance');
                 if (distEl2) distEl2.textContent = '0 km';
@@ -2008,10 +2024,61 @@
         }
 
         var isDistanceCalculated = false;
+        var travelFeeLocked = false;
+
+        // Chính sách phí di chuyển chính thức: pol_travel_200km_v5
+        var TRAVEL_POLICY_V5 = {
+            id: 'pol_travel_200km_v5',
+            autoQuoteMaxKm: 200,
+            outOfRangeAction: 'REDIRECT_TO_ADMIN_CHAT',
+            fallbackOnApiError: 'REDIRECT_TO_ADMIN_CHAT',
+            rules: [
+                { type: 'FREE', fromKm: 0, toKm: 10, fee: 0 },
+                { type: 'PER_KM', fromKm: 10, toKm: 30, ratePerKm: 6000, maxFee: 120000 },
+                { type: 'FLAT_ZONE', fromKm: 30, toKm: 60, flatFee: 500000 },
+                { type: 'FLAT_ZONE', fromKm: 60, toKm: 120, flatFee: 900000 },
+                { type: 'FLAT_ZONE', fromKm: 120, toKm: 200, flatFee: 1600000 }
+            ]
+        };
+
+        function evaluateTravelFeeV5(distanceKm) {
+            if (distanceKm > TRAVEL_POLICY_V5.autoQuoteMaxKm) {
+                return { fee: 0, locked: true, ruleType: 'OUT_OF_RANGE', action: TRAVEL_POLICY_V5.outOfRangeAction };
+            }
+            for (var i = 0; i < TRAVEL_POLICY_V5.rules.length; i++) {
+                var r = TRAVEL_POLICY_V5.rules[i];
+                if (distanceKm <= r.toKm) {
+                    if (r.type === 'FREE') return { fee: r.fee || 0, locked: false, ruleType: 'FREE', label: 'Miễn phí di chuyển' };
+                    if (r.type === 'PER_KM') {
+                        var calc = Math.min(r.maxFee, Math.max(0, distanceKm - r.fromKm) * r.ratePerKm);
+                        return { fee: calc, locked: false, ruleType: 'PER_KM', label: calc.toLocaleString() + ' ₫ (6.000₫/km)' };
+                    }
+                    if (r.type === 'FLAT_ZONE') {
+                        return { fee: r.flatFee, locked: false, ruleType: 'FLAT_ZONE', label: r.flatFee.toLocaleString() + ' ₫ (vùng ' + r.fromKm + '–' + r.toKm + ' km)' };
+                    }
+                }
+            }
+            return { fee: 0, locked: true, ruleType: 'OUT_OF_RANGE', action: TRAVEL_POLICY_V5.outOfRangeAction };
+        }
+
+        function openAdminChatFromBooking() {
+            var fab = document.getElementById('hamaChatFab');
+            var dlg = document.getElementById('hamaChatDialog');
+            if (fab && dlg && !dlg.matches(':popover-open')) {
+                fab.click();
+            }
+            var chatInput = document.getElementById('hamaChatInput');
+            if (chatInput && !chatInput.value) {
+                var addr = document.getElementById('hDiaDiemGop') ? document.getElementById('hDiaDiemGop').value : '';
+                chatInput.value = 'Tôi muốn liên hệ Admin chốt phí phụ thu di chuyển cho địa điểm ' + (addr || 'ngoại tỉnh') + (travelDistance > 0 ? ' (' + travelDistance + ' km)' : '');
+                chatInput.focus();
+            }
+        }
 
         function resetDistance() {
             travelFee = 0;
             travelDistance = 0;
+            travelFeeLocked = false;
             travelNote = "";
             isDistanceCalculated = false;
             document.getElementById('distanceResult').style.display = 'none';
@@ -2407,16 +2474,29 @@
                     var distanceKm = Math.round(distanceMeters / 1000);
                     
                     travelDistance = distanceKm;
-                    
-                    if (distanceKm <= 10) {
+                    var quote = evaluateTravelFeeV5(distanceKm);
+
+                    if (quote.locked) {
                         travelFee = 0;
+                        travelFeeLocked = true;
+                        travelNote = `Chưa chốt phí phụ thu di chuyển (${distanceKm} km > 200 km)`;
+                        resDiv.innerHTML =
+                            `<div class="text-danger fw-bold mb-1"><i class="bi bi-lock-fill me-1"></i>Khoảng cách (Ô tô): ${distanceKm} km (vượt quá 200 km) — Đã khóa tự động tính phí di chuyển</div>` +
+                            `<div class="text-dark small mb-2">Vui lòng liên hệ Admin để chốt phí phụ thu di chuyển. <strong>Bạn vẫn có thể tiếp tục đặt lịch giữ chỗ trước</strong> (đơn sẽ gắn ghi chú <em>"Chưa chốt phí phụ thu di chuyển"</em>).</div>` +
+                            `<div class="d-flex flex-wrap gap-2">` +
+                            `<button type="button" class="btn btn-sm btn-danger" onclick="openAdminChatFromBooking()"><i class="bi bi-chat-dots-fill me-1"></i>Liên hệ Admin chốt phí</button>` +
+                            `<a href="/Home/About#contact-section" target="_blank" class="btn btn-sm btn-outline-dark"><i class="bi bi-telephone me-1"></i>Thông tin liên hệ Studio</a>` +
+                            `</div>`;
+                    } else if (quote.fee === 0) {
+                        travelFee = 0;
+                        travelFeeLocked = false;
                         travelNote = `Phí di chuyển: Miễn phí (${distanceKm} km)`;
-                        resDiv.innerHTML = `<span class="text-success fw-bold"><i class="bi bi-check-circle-fill"></i> Khoảng cách (Ô tô): ${distanceKm} km - Miễn phí di chuyển</span>`;
+                        resDiv.innerHTML = `<span class="text-success fw-bold"><i class="bi bi-check-circle-fill"></i> Khoảng cách (Ô tô): ${distanceKm} km — Miễn phí di chuyển</span>`;
                     } else {
-                        var extraKm = distanceKm - 10;
-                        travelFee = extraKm * 10000;
+                        travelFee = quote.fee;
+                        travelFeeLocked = false;
                         travelNote = `Phí di chuyển: ${travelFee.toLocaleString()}đ (${distanceKm} km)`;
-                        resDiv.innerHTML = `<span class="text-warning text-dark fw-bold"><i class="bi bi-info-circle-fill"></i> Khoảng cách (Ô tô): ${distanceKm} km - Phí di chuyển: ${travelFee.toLocaleString()} ₫</span>`;
+                        resDiv.innerHTML = `<span class="text-warning text-dark fw-bold"><i class="bi bi-info-circle-fill"></i> Khoảng cách (Ô tô): ${distanceKm} km — Phí di chuyển: ${quote.label}</span>`;
                     }
                     
                     isDistanceCalculated = true;
@@ -2431,9 +2511,16 @@
                 btn.disabled = false;
                 resDiv.style.display = 'block';
                 
+                // fallbackOnApiError: REDIRECT_TO_ADMIN_CHAT — vẫn cho khách đặt lịch trước và chốt phí với Admin
                 travelFee = 0;
-                isDistanceCalculated = false;
-                resDiv.innerHTML = `<span class="text-danger"><i class="bi bi-exclamation-triangle-fill"></i> Không thể đo khoảng cách. Hãy thử kiểm tra lại kết nối mạng!</span>`;
+                travelFeeLocked = true;
+                isDistanceCalculated = true;
+                travelNote = "Chưa chốt phí phụ thu di chuyển (không đo được khoảng cách tự động)";
+                document.getElementById('sumDistance').textContent = "Chưa xác định";
+                resDiv.innerHTML =
+                    `<div class="text-danger fw-bold mb-1"><i class="bi bi-lock-fill me-1"></i>Không thể đo khoảng cách tự động — Đã khóa tính phí di chuyển</div>` +
+                    `<div class="text-dark small mb-2">Bạn vẫn có thể tiếp tục đặt lịch giữ chỗ trước và liên hệ Admin để chốt phí phụ thu di chuyển.</div>` +
+                    `<button type="button" class="btn btn-sm btn-danger" onclick="openAdminChatFromBooking()"><i class="bi bi-chat-dots-fill me-1"></i>Liên hệ Admin chốt phí</button>`;
                 upSummary();
             }
         }
@@ -2554,10 +2641,16 @@
                 btn.disabled = false;
                 resDiv.style.display = 'block';
                 
+                // fallbackOnApiError: REDIRECT_TO_ADMIN_CHAT — khóa tính phí di chuyển nhưng vẫn cho khách đặt trước
                 travelFee = 0;
-                isDistanceCalculated = false;
-                resDiv.innerHTML = `<span class="text-danger"><i class="bi bi-exclamation-triangle-fill"></i> Không thể đo khoảng cách. Hãy thử kiểm tra lại địa chỉ hoặc kết nối mạng!</span>`;
-                window.showErrorModal(err.message || "Đã xảy ra sự cố khi tự động đo khoảng cách. Vui lòng thử lại sau!");
+                travelFeeLocked = true;
+                isDistanceCalculated = true;
+                travelNote = "Chưa chốt phí phụ thu di chuyển (không định vị được tự động)";
+                document.getElementById('sumDistance').textContent = "Chưa xác định";
+                resDiv.innerHTML =
+                    `<div class="text-danger fw-bold mb-1"><i class="bi bi-lock-fill me-1"></i>Không thể định vị địa chỉ tự động — Đã khóa tính phí di chuyển</div>` +
+                    `<div class="text-dark small mb-2">Bạn vẫn có thể tiếp tục đặt lịch giữ chỗ trước và liên hệ Admin để chốt phí phụ thu di chuyển.</div>` +
+                    `<button type="button" class="btn btn-sm btn-danger" onclick="openAdminChatFromBooking()"><i class="bi bi-chat-dots-fill me-1"></i>Liên hệ Admin chốt phí</button>`;
                 upSummary();
             }
         }

@@ -819,9 +819,12 @@
                 var h = '';
                 (data || []).forEach(function (d) {
                     var extTag = d.LaKhachNgoai ? '<span class="badge-external">Kh\u00E1ch ngo\u00E0i</span>' : '';
+                    var travelNoteTag = d.ChuaChotPhiDiChuyen
+                        ? '<div style="margin-top:4px;font-size:10.5px;font-weight:700;color:#b42318;background:#fdecec;border:1px solid #f5c2be;border-radius:6px;padding:2px 6px;display:inline-block"><i class="bi bi-lock-fill"></i> Ch\u01B0a ch\u1ED1t ph\u00ED ph\u1EE5 thu di chuy\u1EC3n' + (d.KhoangCachKm ? (' (' + d.KhoangCachKm + ' km)') : '') + '</div>'
+                        : '';
                     h += '<tr><td>' + d.MaDatLich + '</td><td>' + (d.KhachHang || '--') + extTag + '</td><td>' + (d.SoDienThoai || '--') + '</td>';
                     h += '<td>' + (d.DichVu || '--') + '</td><td>' + (d.NgayChup || '--') + '</td><td>' + (d.KhungGio || '--') + '</td>';
-                    h += '<td>' + (d.DiaDiem || '--') + '</td><td>' + fmt(d.TongTien) + '\u0111</td><td>' + fmt(d.SoTienDaCoc) + '\u0111</td>';
+                    h += '<td>' + (d.DiaDiem || '--') + travelNoteTag + '</td><td>' + fmt(d.TongTien) + '\u0111</td><td>' + fmt(d.SoTienDaCoc) + '\u0111</td>';
                     h += '<td>' + badge(d.TrangThai) + '</td><td class="btn-group">';
                     if (loai === 'chua_xac_nhan') {
                         h += '<button class="btn btn-primary btn-sm" onclick="updateDL(' + d.MaDatLich + ',\'\u0110\u00E3 x\u00E1c nh\u1EADn\')">X\u00E1c nh\u1EADn</button>';
@@ -1475,7 +1478,7 @@
             }
         });
     </script>
-    <script src="/Scripts/admin-manual-booking.js?v=2"></script>
+    <script src="/Scripts/admin-manual-booking.js?v=4"></script>
     <script src="/Scripts/admin-facebook.js?v=1"></script>
 </body>
 </html>

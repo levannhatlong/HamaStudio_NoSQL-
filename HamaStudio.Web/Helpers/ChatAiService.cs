@@ -744,6 +744,13 @@ namespace HamaStudio.Helpers
             sb.AppendLine($"- Giờ mở cửa: {contact.Hours}");
             sb.AppendLine($"- Khung giờ nhận chụp chính thức: {string.Join(", ", OfficialSlots)}");
             sb.AppendLine("- Quy trình thanh toán: Đặt cọc 30% hoặc thanh toán 100% qua VietQR / ATM nội địa; 70% còn lại thanh toán sau buổi chụp.");
+            sb.AppendLine("- Chính sách phí phụ thu di chuyển (pol_travel_200km_v5, tính từ Hama Studio Đà Nẵng):");
+            sb.AppendLine("  • 0 – 10 km (hoặc chụp tại studio): Miễn phí (0 đ).");
+            sb.AppendLine("  • 10 – 30 km: 6.000 đ/km (tối đa 120.000 đ).");
+            sb.AppendLine("  • 30 – 60 km: Trọn gói 500.000 đ.");
+            sb.AppendLine("  • 60 – 120 km: Trọn gói 900.000 đ.");
+            sb.AppendLine("  • 120 – 200 km: Trọn gói 1.600.000 đ.");
+            sb.AppendLine("  • Trên 200 km (hoặc không đo được khoảng cách): Khóa tự động tính phí di chuyển, khách vẫn có thể đặt lịch trước và cần liên hệ trực tiếp Admin để chốt phí phụ thu di chuyển (đơn sẽ gắn cảnh báo 'Liên hệ Studio ngay' và ghi chú 'Chưa chốt phí phụ thu di chuyển').");
             sb.AppendLine();
 
             sb.AppendLine("=== DANH MỤC DỊCH VỤ (MongoDB: DanhMucDichVu) ===");

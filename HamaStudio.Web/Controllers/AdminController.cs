@@ -79,6 +79,8 @@ namespace HamaStudio.Controllers
                 }
 
                 bool isExternal = d.LaKhachNgoai || (!d.MaKhachHang.HasValue && !string.IsNullOrWhiteSpace(d.TenKhachNgoai));
+                bool chuaChotPhi = d.ChuaChotPhiDiChuyen ||
+                    (!string.IsNullOrEmpty(d.GhiChu) && d.GhiChu.IndexOf(TravelFeePolicy.UnconfirmedNoteText, StringComparison.OrdinalIgnoreCase) >= 0);
                 string tenKhach = kh != null
                     ? kh.HoTen
                     : (!string.IsNullOrWhiteSpace(d.TenKhachNgoai) ? d.TenKhachNgoai : "N/A");
@@ -92,6 +94,8 @@ namespace HamaStudio.Controllers
                     KhachHang = tenKhach,
                     SoDienThoai = sdtKhach,
                     LaKhachNgoai = isExternal,
+                    ChuaChotPhiDiChuyen = chuaChotPhi,
+                    d.KhoangCachKm,
                     DichVu = (d.MaDichVu.HasValue && dichVuDict.TryGetValue(d.MaDichVu.Value, out var dv)) ? dv.TenDichVu : "N/A",
                     NgayChup = d.NgayChup.ToString("dd/MM/yyyy"),
                     d.KhungGio,
