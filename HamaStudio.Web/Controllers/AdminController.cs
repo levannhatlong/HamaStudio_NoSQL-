@@ -859,7 +859,9 @@ namespace HamaStudio.Controllers
             string HinhThucThanhToan = "DatCoc",
             string PhuongThucThanhToan = "Tiền mặt tại studio",
             string TrangThai = "Đã xác nhận",
-            bool GuiEmailXacNhan = false)
+            bool GuiEmailXacNhan = false,
+            bool DaXacNhanPhiDiChuyen = false,
+            decimal PhiDiChuyenDaXacNhan = 0)
         {
             if (!IsAdmin()) return Json(new { success = false, message = "Không có quyền truy cập." });
 
@@ -952,6 +954,11 @@ namespace HamaStudio.Controllers
 
                 decimal extraTotal = selectedAddons.Sum(a => a.GiaTien);
                 decimal travelFee = PhiDiChuyen > 0 ? Math.Round(PhiDiChuyen) : 0m;
+                if (!TravelFeeConfirmation.IsAcknowledged(travelFee, DaXacNhanPhiDiChuyen, PhiDiChuyenDaXacNhan))
+                {
+                    return Json(new { success = false, message = "Vui lòng xác nhận khoản phí di chuyển trước khi đặt lịch." });
+                }
+
                 decimal tongTien = dichVu.GiaTien + extraTotal + travelFee;
 
                 string payMode = (HinhThucThanhToan ?? "DatCoc").Trim();
@@ -1017,6 +1024,10 @@ namespace HamaStudio.Controllers
                     GhiChu = finalNote,
                     TrangThai = cleanStatus,
                     TongTien = tongTien,
+                    PhiDiChuyen = travelFee,
+                    DaXacNhanPhiDiChuyen = travelFee > TravelFeeConfirmation.Threshold && DaXacNhanPhiDiChuyen,
+                    PhiDiChuyenDaXacNhan = travelFee > TravelFeeConfirmation.Threshold ? travelFee : (decimal?)null,
+                    NgayXacNhanPhiDiChuyen = travelFee > TravelFeeConfirmation.Threshold ? DateTime.Now : (DateTime?)null,
                     SoTienDaCoc = soTienDaCoc,
                     NgayHeThongGhiNhan = DateTime.Now
                 };

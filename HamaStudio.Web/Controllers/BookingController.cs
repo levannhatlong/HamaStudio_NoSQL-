@@ -59,7 +59,7 @@ namespace HamaStudio.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public ActionResult Index(int MaDichVu, DateTime NgayChup, string KhungGio, string DiaDiem, string GhiChu, string HinhThucThanhToan, string PhuongThucThanhToan, decimal SoTienThanhToan, decimal TongTienThucTe, string SoDienThoai)
+        public ActionResult Index(int MaDichVu, DateTime NgayChup, string KhungGio, string DiaDiem, string GhiChu, string HinhThucThanhToan, string PhuongThucThanhToan, decimal SoTienThanhToan, decimal TongTienThucTe, string SoDienThoai, decimal PhiDiChuyen = 0, bool DaXacNhanPhiDiChuyen = false, decimal PhiDiChuyenDaXacNhan = 0)
         {
             if (Session["UserId"] == null)
             {
@@ -100,6 +100,12 @@ namespace HamaStudio.Controllers
                     return View();
                 }
 
+                decimal travelFee = PhiDiChuyen > 0 ? Math.Round(PhiDiChuyen) : 0m;
+                if (!TravelFeeConfirmation.IsAcknowledged(travelFee, DaXacNhanPhiDiChuyen, PhiDiChuyenDaXacNhan))
+                {
+                    return BadRequest("Vui lòng xác nhận khoản phí di chuyển trước khi đặt lịch.");
+                }
+
                 // Cập nhật SĐT chuẩn hóa cho khách hàng
                 _db.KhachHangs.UpdateOne(
                     k => k.MaKhachHang == userId,
@@ -125,6 +131,10 @@ namespace HamaStudio.Controllers
                     GhiChu = GhiChu,
                     TrangThai = "Chờ xác nhận",
                     TongTien = TongTienThucTe,
+                    PhiDiChuyen = travelFee,
+                    DaXacNhanPhiDiChuyen = travelFee > TravelFeeConfirmation.Threshold && DaXacNhanPhiDiChuyen,
+                    PhiDiChuyenDaXacNhan = travelFee > TravelFeeConfirmation.Threshold ? travelFee : (decimal?)null,
+                    NgayXacNhanPhiDiChuyen = travelFee > TravelFeeConfirmation.Threshold ? DateTime.Now : (DateTime?)null,
                     SoTienDaCoc = soTienCocChuan,
                     NgayHeThongGhiNhan = DateTime.Now
                 };

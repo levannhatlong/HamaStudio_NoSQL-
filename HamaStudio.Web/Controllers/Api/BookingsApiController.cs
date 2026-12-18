@@ -36,6 +36,10 @@ namespace HamaStudio.Controllers.Api
             public List<int> AddonIds { get; set; }
             /// <summary>Phí di chuyển (VNĐ, 0 nếu chụp tại studio hoặc &lt;= 10km).</summary>
             public decimal PhiDiChuyen { get; set; } = 0;
+            /// <summary>Khách đã xác nhận khoản phí di chuyển.</summary>
+            public bool DaXacNhanPhiDiChuyen { get; set; }
+            /// <summary>Mức phí di chuyển mà khách đã xác nhận.</summary>
+            public decimal PhiDiChuyenDaXacNhan { get; set; }
             /// <summary>DatCoc (30%) hoặc ThanhToanHet (100%).</summary>
             public string HinhThucThanhToan { get; set; } = "DatCoc";
             public string PhuongThucThanhToan { get; set; } = "Chuyển khoản QR";
@@ -160,6 +164,9 @@ namespace HamaStudio.Controllers.Api
                 : new List<DichVuBoSung>();
 
             decimal travelFee = req.PhiDiChuyen > 0 ? Math.Round(req.PhiDiChuyen) : 0m;
+            if (!TravelFeeConfirmation.IsAcknowledged(travelFee, req.DaXacNhanPhiDiChuyen, req.PhiDiChuyenDaXacNhan))
+                return BadRequest(new { success = false, message = "Vui lòng xác nhận khoản phí di chuyển trước khi đặt lịch." });
+
             decimal tongTien = dv.GiaTien + addons.Sum(a => a.GiaTien) + travelFee;
             bool isFull = string.Equals(req.HinhThucThanhToan, "ThanhToanHet", StringComparison.OrdinalIgnoreCase);
             decimal soTienCoc = isFull ? tongTien : Math.Round(tongTien * 0.3m);
@@ -181,6 +188,10 @@ namespace HamaStudio.Controllers.Api
                 GhiChu = (req.GhiChu ?? "").Trim(),
                 TrangThai = "Chờ xác nhận",
                 TongTien = tongTien,
+                PhiDiChuyen = travelFee,
+                DaXacNhanPhiDiChuyen = travelFee > TravelFeeConfirmation.Threshold && req.DaXacNhanPhiDiChuyen,
+                PhiDiChuyenDaXacNhan = travelFee > TravelFeeConfirmation.Threshold ? travelFee : (decimal?)null,
+                NgayXacNhanPhiDiChuyen = travelFee > TravelFeeConfirmation.Threshold ? DateTime.Now : (DateTime?)null,
                 SoTienDaCoc = soTienCoc,
                 NgayHeThongGhiNhan = DateTime.Now
             };
