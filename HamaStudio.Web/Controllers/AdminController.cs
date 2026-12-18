@@ -859,7 +859,11 @@ namespace HamaStudio.Controllers
             string HinhThucThanhToan = "DatCoc",
             string PhuongThucThanhToan = "Tiền mặt tại studio",
             string TrangThai = "Đã xác nhận",
-            bool GuiEmailXacNhan = false)
+            bool GuiEmailXacNhan = false,
+            bool DaXacNhanPhiDiChuyen = false,
+            decimal PhiDiChuyenDaXacNhan = 0,
+            bool ChupTaiStudio = false,
+            int? QuangDuongKm = null)
         {
             if (!IsAdmin()) return Json(new { success = false, message = "Không có quyền truy cập." });
 
@@ -951,7 +955,11 @@ namespace HamaStudio.Controllers
                 }
 
                 decimal extraTotal = selectedAddons.Sum(a => a.GiaTien);
-                decimal travelFee = PhiDiChuyen > 0 ? Math.Round(PhiDiChuyen) : 0m;
+                int travelDistanceKm = ChupTaiStudio ? 0 : QuangDuongKm.GetValueOrDefault();
+                bool requiresSeparateAgreement = !ChupTaiStudio &&
+                    TravelFeeConfirmation.RequiresSeparateAgreement(travelDistanceKm);
+                decimal travelFee = ChupTaiStudio ? 0m : (PhiDiChuyen > 0 ? Math.Round(PhiDiChuyen) : 0m);
+
                 decimal tongTien = dichVu.GiaTien + extraTotal + travelFee;
 
                 string payMode = (HinhThucThanhToan ?? "DatCoc").Trim();
@@ -989,7 +997,11 @@ namespace HamaStudio.Controllers
                 {
                     autoNotes.Add("Dịch vụ đi kèm: " + string.Join(", ", selectedAddons.Select(a => a.TenDVBS)));
                 }
-                if (travelFee > 0)
+                if (requiresSeparateAgreement && travelFee > 0)
+                {
+                    autoNotes.Add("Phí di chuyển thỏa thuận riêng: " + travelFee.ToString("N0") + "đ (" + travelDistanceKm + " km)");
+                }
+                else if (travelFee > 0)
                 {
                     autoNotes.Add("Phí di chuyển: " + travelFee.ToString("N0") + "đ");
                 }
@@ -1017,6 +1029,12 @@ namespace HamaStudio.Controllers
                     GhiChu = finalNote,
                     TrangThai = cleanStatus,
                     TongTien = tongTien,
+                    PhiDiChuyen = travelFee,
+                    QuangDuongKm = travelDistanceKm,
+                    CanThoaThuanPhiDiChuyenRieng = requiresSeparateAgreement,
+                    DaXacNhanPhiDiChuyen = false,
+                    PhiDiChuyenDaXacNhan = null,
+                    NgayXacNhanPhiDiChuyen = null,
                     SoTienDaCoc = soTienDaCoc,
                     NgayHeThongGhiNhan = DateTime.Now
                 };

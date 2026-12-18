@@ -59,7 +59,7 @@ namespace HamaStudio.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public ActionResult Index(int MaDichVu, DateTime NgayChup, string KhungGio, string DiaDiem, string GhiChu, string HinhThucThanhToan, string PhuongThucThanhToan, decimal SoTienThanhToan, decimal TongTienThucTe, string SoDienThoai)
+        public ActionResult Index(int MaDichVu, DateTime NgayChup, string KhungGio, string DiaDiem, string GhiChu, string HinhThucThanhToan, string PhuongThucThanhToan, decimal SoTienThanhToan, decimal TongTienThucTe, string SoDienThoai, decimal PhiDiChuyen = 0, bool DaXacNhanPhiDiChuyen = false, decimal PhiDiChuyenDaXacNhan = 0, int? QuangDuongKm = null, bool DaDoKhoangCach = false, bool ChupTaiStudio = false)
         {
             if (Session["UserId"] == null)
             {
@@ -100,6 +100,29 @@ namespace HamaStudio.Controllers
                     return View();
                 }
 
+                bool isStudioBooking = ChupTaiStudio &&
+                    (DiaDiem ?? "").Trim().StartsWith("Chụp tại Hama Studio", StringComparison.OrdinalIgnoreCase);
+                if (!isStudioBooking && (!DaDoKhoangCach || !QuangDuongKm.HasValue))
+                {
+                    return BadRequest("Vui lòng đo khoảng cách trước khi đặt lịch.");
+                }
+
+                int travelDistanceKm = isStudioBooking ? 0 : QuangDuongKm.GetValueOrDefault();
+                if (travelDistanceKm < 0)
+                {
+                    return BadRequest("Khoảng cách di chuyển không hợp lệ.");
+                }
+                bool requiresSeparateAgreement = !isStudioBooking &&
+                    TravelFeeConfirmation.RequiresSeparateAgreement(travelDistanceKm);
+
+                decimal travelFee = isStudioBooking || requiresSeparateAgreement
+                    ? 0m
+                    : (PhiDiChuyen > 0 ? Math.Round(PhiDiChuyen) : 0m);
+                if (!TravelFeeConfirmation.IsAcknowledged(travelFee, DaXacNhanPhiDiChuyen, PhiDiChuyenDaXacNhan))
+                {
+                    return BadRequest("Vui lòng xác nhận khoản phí di chuyển trước khi đặt lịch.");
+                }
+
                 // Cập nhật SĐT chuẩn hóa cho khách hàng
                 _db.KhachHangs.UpdateOne(
                     k => k.MaKhachHang == userId,
@@ -125,6 +148,12 @@ namespace HamaStudio.Controllers
                     GhiChu = GhiChu,
                     TrangThai = "Chờ xác nhận",
                     TongTien = TongTienThucTe,
+                    PhiDiChuyen = travelFee,
+                    QuangDuongKm = travelDistanceKm,
+                    CanThoaThuanPhiDiChuyenRieng = requiresSeparateAgreement,
+                    DaXacNhanPhiDiChuyen = travelFee > TravelFeeConfirmation.Threshold && DaXacNhanPhiDiChuyen,
+                    PhiDiChuyenDaXacNhan = travelFee > TravelFeeConfirmation.Threshold ? travelFee : (decimal?)null,
+                    NgayXacNhanPhiDiChuyen = travelFee > TravelFeeConfirmation.Threshold ? DateTime.Now : (DateTime?)null,
                     SoTienDaCoc = soTienCocChuan,
                     NgayHeThongGhiNhan = DateTime.Now
                 };

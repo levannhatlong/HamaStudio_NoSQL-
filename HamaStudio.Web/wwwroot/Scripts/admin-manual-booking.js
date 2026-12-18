@@ -4,6 +4,8 @@
     var STUDIO_ADDRESS_TEXT = 'Hama Studio - 123 Võ Nguyên Giáp, Quận Ngũ Hành Sơn, Thành phố Đà Nẵng';
     var STUDIO_COORDS = { lat: 16.09498, lon: 108.24488 };
     var SLOTS = ['08:00', '10:00', '14:00', '16:00', '19:00'];
+    var TRAVEL_FEE_CONFIRMATION_THRESHOLD = 1000000;
+    var AUTOMATIC_TRAVEL_PRICING_DISTANCE_LIMIT_KM = 200;
 
     var PROVINCE_ALIASES = {
         'hcm': 'ho chi minh', 'tphcm': 'ho chi minh', 'tp hcm': 'ho chi minh', 'sai gon': 'ho chi minh', 'saigon': 'ho chi minh', 'sg': 'ho chi minh',
@@ -30,7 +32,12 @@
         selectedAddonIds: [],
         locationMode: 'studio', // 'studio' | 'outdoor'
         distanceKm: 0,
+        distanceCalculated: false,
+        calculatedAddress: '',
+        distanceRequestId: 0,
         travelFee: 0,
+        manualTravelFee: false,
+        requiresSeparateTravelFeeAgreement: false,
         selectedDate: '',
         selectedSlot: '',
         payMode: 'DatCoc', // 'DatCoc' | 'ThanhToanHet' | 'ChuaThanhToan'
@@ -733,7 +740,7 @@
 
             var areaLabel = [applied.wardName, applied.district ? applied.district.name : '', applied.province ? applied.province.name : ''].filter(Boolean).join(', ');
             if (areaLabel) {
-                showAddrHint('<i class="bi bi-check2-circle"></i> Đã tự động điền khu vực: <strong>' + escHtml(areaLabel) + '</strong>. Nhấn <b>Đo khoảng cách</b> để tính phí.', true);
+                showAddrHint('<i class="bi bi-check2-circle"></i> Đã tự động điền khu vực: <strong>' + escHtml(areaLabel) + '</strong>. Nhấn <b>Đo khoảng cách</b> hoặc <b>Đặt lịch</b> để tính phí.', true);
             } else {
                 hideAddrHint();
             }
@@ -761,12 +768,10 @@
         if (outdoorBox) outdoorBox.style.display = state.locationMode === 'outdoor' ? 'block' : 'none';
 
         if (state.locationMode === 'studio') {
-            state.distanceKm = 0;
-            state.travelFee = 0;
-            var feeInput = $('mb-travel-fee');
-            if (feeInput) feeInput.value = '0';
+            invalidateOutdoorDistance();
             hideAddrHint();
         } else {
+            invalidateOutdoorDistance();
             ensureProvincesLoaded();
         }
         updateSummary();
@@ -793,11 +798,56 @@
         return parts.join(', ');
     }
 
+    function invalidateOutdoorDistance() {
+        state.distanceRequestId++;
+        state.distanceCalculated = false;
+        state.calculatedAddress = '';
+        state.distanceKm = 0;
+        state.travelFee = 0;
+        state.manualTravelFee = false;
+        state.requiresSeparateTravelFeeAgreement = false;
+
+        var feeInput = $('mb-travel-fee');
+        if (feeInput) {
+            feeInput.value = '0';
+            feeInput.style.color = '';
+            feeInput.style.fontWeight = '';
+        }
+        var distBox = $('mb-dist-result');
+        if (distBox) {
+            distBox.style.display = 'none';
+            distBox.style.color = '';
+            distBox.style.backgroundColor = '';
+            distBox.style.borderColor = '';
+        }
+        updateSummary();
+    }
+
     async function calculateOutdoorDistance() {
         var soNhaInput = $('mb-sonha');
         var soNha = soNhaInput ? soNhaInput.value.trim() : '';
         var distBox = $('mb-dist-result');
         var btn = $('mb-btn-calc-dist');
+        var requestId = ++state.distanceRequestId;
+
+        state.distanceCalculated = false;
+        state.calculatedAddress = '';
+        state.distanceKm = 0;
+        state.travelFee = 0;
+        state.manualTravelFee = false;
+        state.requiresSeparateTravelFeeAgreement = false;
+        var feeInput = $('mb-travel-fee');
+        if (feeInput) {
+            feeInput.value = '0';
+            feeInput.style.color = '';
+            feeInput.style.fontWeight = '';
+        }
+        if (distBox) {
+            distBox.style.color = '';
+            distBox.style.backgroundColor = '';
+            distBox.style.borderColor = '';
+        }
+        updateSummary();
 
         if (state.autoFillTimer) {
             clearTimeout(state.autoFillTimer);
@@ -810,7 +860,7 @@
                 distBox.style.display = 'block';
                 distBox.innerHTML = '<span style="color:var(--red)">Vui lòng nhập địa chỉ trước khi đo khoảng cách.</span>';
             }
-            return;
+            return false;
         }
 
         if (btn) { btn.disabled = true; btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Đang đo...'; }
@@ -893,26 +943,52 @@
             var rRes = await fetch(osrmUrl);
             var rData = await rRes.json();
             if (!rData || !rData.routes || !rData.routes.length) throw new Error('Không đo được tuyến đường.');
+            if (requestId !== state.distanceRequestId) return false;
 
             var km = Math.round(rData.routes[0].distance / 1000);
             state.distanceKm = km;
-            var fee = km <= 10 ? 0 : (km - 10) * 10000;
+            state.requiresSeparateTravelFeeAgreement = km > AUTOMATIC_TRAVEL_PRICING_DISTANCE_LIMIT_KM;
+            var fee = state.requiresSeparateTravelFeeAgreement ? 0 : (km <= 10 ? 0 : (km - 10) * 10000);
             state.travelFee = fee;
+            state.distanceCalculated = true;
+            state.calculatedAddress = getComposedAddress();
             var feeInput = $('mb-travel-fee');
-            if (feeInput) feeInput.value = String(fee);
+            if (feeInput) {
+                feeInput.value = String(fee);
+                feeInput.style.color = fee > TRAVEL_FEE_CONFIRMATION_THRESHOLD ? 'var(--red)' : '';
+                feeInput.style.fontWeight = fee > TRAVEL_FEE_CONFIRMATION_THRESHOLD ? '700' : '';
+            }
 
             if (distBox) {
-                if (fee === 0) {
+                if (state.requiresSeparateTravelFeeAgreement) {
+                    distBox.style.color = 'var(--red)';
+                    distBox.style.backgroundColor = '#fff5f5';
+                    distBox.style.borderColor = 'var(--red)';
+                    distBox.innerHTML = '<span style="color:var(--red);font-weight:700"><i class="bi bi-exclamation-triangle-fill"></i> Khoảng cách: ' + km + ' km — Cần thỏa thuận phí riêng. Nhập khoản phí đã thống nhất với khách.</span>';
+                } else if (fee === 0) {
+                    distBox.style.color = '';
+                    distBox.style.backgroundColor = '';
+                    distBox.style.borderColor = '';
                     distBox.innerHTML = '<span style="color:var(--green);font-weight:700"><i class="bi bi-check-circle-fill"></i> Khoảng cách: ' + km + ' km — Miễn phí di chuyển</span>';
+                } else if (fee > TRAVEL_FEE_CONFIRMATION_THRESHOLD) {
+                    distBox.style.color = 'var(--red)';
+                    distBox.style.backgroundColor = '#fff5f5';
+                    distBox.style.borderColor = 'var(--red)';
+                    distBox.innerHTML = '<span style="color:var(--red);font-weight:700"><i class="bi bi-exclamation-triangle-fill"></i> Khoảng cách: ' + km + ' km — Phí di chuyển: ' + fmtMoney(fee) + '</span>';
                 } else {
+                    distBox.style.color = '';
+                    distBox.style.backgroundColor = '';
+                    distBox.style.borderColor = '';
                     distBox.innerHTML = '<span style="color:#9a6b16;font-weight:700"><i class="bi bi-geo-alt-fill"></i> Khoảng cách: ' + km + ' km — Phí di chuyển: ' + fmtMoney(fee) + '</span>';
                 }
             }
             updateSummary();
+            return true;
         } catch (err) {
-            if (distBox) {
+            if (requestId === state.distanceRequestId && distBox) {
                 distBox.innerHTML = '<span style="color:var(--red)"><i class="bi bi-exclamation-triangle-fill"></i> ' + escHtml((err && err.message) || 'Không thể đo tự động') + ' — Có thể tự nhập phí di chuyển bên dưới.</span>';
             }
+            return false;
         } finally {
             if (btn) { btn.disabled = false; btn.innerHTML = '<i class="bi bi-geo-alt"></i> Đo khoảng cách'; }
         }
@@ -1033,10 +1109,20 @@
 
         if ($('mb-sum-base')) $('mb-sum-base').textContent = fmtMoney(t.base);
         if ($('mb-sum-extra')) $('mb-sum-extra').textContent = fmtMoney(t.extra);
-        if ($('mb-sum-dist-lbl')) $('mb-sum-dist-lbl').textContent = (state.locationMode === 'studio' ? '0' : state.distanceKm) + ' km';
+        var distanceLabel = state.locationMode === 'studio'
+            ? '0 km'
+            : (state.distanceCalculated ? state.distanceKm + ' km' : 'Chưa đo');
+        if ($('mb-sum-dist-lbl')) $('mb-sum-dist-lbl').textContent = distanceLabel;
         if ($('mb-sum-travel')) {
-            $('mb-sum-travel').textContent = t.travel > 0 ? fmtMoney(t.travel) : 'Miễn phí';
-            $('mb-sum-travel').style.color = t.travel > 0 ? '#9a6b16' : 'var(--green)';
+            var hasTravelFeeResult = state.locationMode === 'studio' || state.distanceCalculated || state.manualTravelFee;
+            var pendingSeparateFee = state.requiresSeparateTravelFeeAgreement && t.travel <= 0;
+            $('mb-sum-travel').textContent = t.travel > 0
+                ? fmtMoney(t.travel)
+                : (pendingSeparateFee ? 'Thỏa thuận riêng (chưa nhập phí)' : (hasTravelFeeResult ? 'Miễn phí' : 'Chưa tính'));
+            $('mb-sum-travel').style.color = pendingSeparateFee || t.travel > TRAVEL_FEE_CONFIRMATION_THRESHOLD
+                ? 'var(--red)'
+                : (t.travel > 0 ? '#9a6b16' : 'var(--green)');
+            $('mb-sum-travel').style.fontWeight = pendingSeparateFee || t.travel > TRAVEL_FEE_CONFIRMATION_THRESHOLD ? '700' : '';
         }
         if ($('mb-sum-total')) $('mb-sum-total').textContent = fmtMoney(t.total);
         if ($('mb-sum-paid')) $('mb-sum-paid').textContent = fmtMoney(t.paid);
@@ -1071,7 +1157,12 @@
         state.selectedService = null;
         state.selectedAddonIds = [];
         state.distanceKm = 0;
+        state.distanceCalculated = false;
+        state.calculatedAddress = '';
+        state.distanceRequestId++;
         state.travelFee = 0;
+        state.manualTravelFee = false;
+        state.requiresSeparateTravelFeeAgreement = false;
         state.selectedDate = getTodayIso();
         state.selectedSlot = '';
         if ($('mb-date')) $('mb-date').value = state.selectedDate;
@@ -1125,13 +1216,36 @@
             return;
         }
 
+        if (state.locationMode === 'outdoor' && !state.manualTravelFee &&
+            (!state.distanceCalculated || state.calculatedAddress !== addr)) {
+            var measureSubmitBtn = $('mb-btn-submit');
+            if (measureSubmitBtn) {
+                measureSubmitBtn.disabled = true;
+                measureSubmitBtn.innerHTML = '<i class="bi bi-hourglass-split"></i> Đang đo khoảng cách...';
+            }
+            calculateOutdoorDistance().then(function (measured) {
+                if (measureSubmitBtn) {
+                    measureSubmitBtn.disabled = false;
+                    measureSubmitBtn.innerHTML = '<i class="bi bi-calendar-plus"></i> Đặt lịch';
+                }
+                if (measured) {
+                    showAlert('success', state.requiresSeparateTravelFeeAgreement
+                        ? 'Đã đo quãng đường. Phí không được tính tự động; nếu đã chốt phí với khách, nhập mức phí bên dưới rồi nhấn <b>Đặt lịch</b>.'
+                        : 'Đã tính phí di chuyển. Vui lòng kiểm tra tổng tiền rồi nhấn <b>Đặt lịch</b> lần nữa để lưu.');
+                } else {
+                    showAlert('error', 'Chưa đo được quãng đường. Vui lòng kiểm tra địa chỉ hoặc nhập phí di chuyển thủ công.');
+                }
+            });
+            return;
+        }
+
+        var totals = computeTotals();
         var submitBtn = $('mb-btn-submit');
         if (submitBtn) {
             submitBtn.disabled = true;
             submitBtn.innerHTML = '<i class="bi bi-hourglass-split"></i> Đang đặt lịch...';
         }
 
-        var totals = computeTotals();
         var fd = new FormData();
         fd.append('TenKhachHang', name);
         fd.append('SoDienThoai', phoneCheck.normalized);
@@ -1140,9 +1254,15 @@
         fd.append('NgayChup', state.selectedDate);
         fd.append('KhungGio', state.selectedSlot);
         fd.append('DiaDiem', addr);
+        fd.append('ChupTaiStudio', state.locationMode === 'studio' ? 'true' : 'false');
+        fd.append('QuangDuongKm', state.locationMode === 'studio' || state.distanceCalculated
+            ? String(state.locationMode === 'studio' ? 0 : state.distanceKm)
+            : '');
         fd.append('GhiChu', note);
         fd.append('AddonIds', state.selectedAddonIds.join(','));
         fd.append('PhiDiChuyen', String(totals.travel));
+        fd.append('DaXacNhanPhiDiChuyen', 'false');
+        fd.append('PhiDiChuyenDaXacNhan', '0');
         fd.append('HinhThucThanhToan', state.payMode);
         fd.append('PhuongThucThanhToan', payMethod);
         fd.append('TrangThai', status);
@@ -1220,6 +1340,7 @@
 
             if ($('mb-tinh')) {
                 $('mb-tinh').addEventListener('change', function () {
+                    invalidateOutdoorDistance();
                     state.lastAutoGeocode = null;
                     state.userTouchedDistrictOrWard = false;
                     hideAddrHint();
@@ -1228,6 +1349,7 @@
             }
             if ($('mb-quan')) {
                 $('mb-quan').addEventListener('change', function () {
+                    invalidateOutdoorDistance();
                     state.lastAutoGeocode = null;
                     state.userTouchedDistrictOrWard = true;
                     hideAddrHint();
@@ -1237,6 +1359,7 @@
             }
             if ($('mb-phuong')) {
                 $('mb-phuong').addEventListener('change', function () {
+                    invalidateOutdoorDistance();
                     state.lastAutoGeocode = null;
                     state.userTouchedDistrictOrWard = true;
                     hideAddrHint();
@@ -1252,6 +1375,7 @@
                     }
                 });
                 $('mb-sonha').addEventListener('input', function () {
+                    invalidateOutdoorDistance();
                     state.lastAutoGeocode = null;
                     state.userTouchedDistrictOrWard = false;
                     updateSummary();
@@ -1279,6 +1403,9 @@
             if ($('mb-travel-fee')) {
                 $('mb-travel-fee').addEventListener('input', function () {
                     state.travelFee = Math.max(0, parseInt(this.value, 10) || 0);
+                    state.manualTravelFee = true;
+                    this.style.color = state.travelFee > TRAVEL_FEE_CONFIRMATION_THRESHOLD ? 'var(--red)' : '';
+                    this.style.fontWeight = state.travelFee > TRAVEL_FEE_CONFIRMATION_THRESHOLD ? '700' : '';
                     updateSummary();
                 });
             }
