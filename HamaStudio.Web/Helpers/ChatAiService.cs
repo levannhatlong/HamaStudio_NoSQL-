@@ -329,10 +329,19 @@ namespace HamaStudio.Helpers
             var state = CloneAiState(aiState);
             var parsedDate = ChatNlpParsers.TryExtractDateDetailed(userMessage, now.Date);
 
-            // Ảnh / nhãn dán trên Messenger: phản hồi lịch sự ngay
+            // Ảnh / nhãn dán trên Messenger hoặc Web: phản hồi lịch sự ngay
             if (IsMediaOnlyMessage(userMessage))
             {
                 return BuildMediaAckResult(state);
+            }
+
+            // Câu hỏi tra cứu khoảng cách / phí di chuyển tới địa điểm cụ thể:
+            // Đo trực tiếp bằng GoogleMapsDistanceService (OSRM đa máy chủ + Gemini chuẩn hóa địa chỉ)
+            // thay vì để LLM tự đoán khoảng cách gây sai lệch (> 200 km) hoặc đính nhầm phiếu đặt lịch cũ.
+            var distanceReply = await TryAnswerTravelDistanceQueryAsync(userMessage, state);
+            if (distanceReply != null)
+            {
+                return distanceReply;
             }
 
             // Nếu đã hoàn tất 1 đơn trước đó và giờ quay lại FAQ/đặt mới -> chuyển trạng thái nhẹ nhàng
@@ -354,8 +363,24 @@ namespace HamaStudio.Helpers
 
             if (hasGeminiKey)
             {
+                // Tự động đo khoảng cách thực tế nếu khách nhắc đến địa điểm chụp / hỏi tổng tiền / đang có địa điểm trong bản nháp
+                TravelDistanceResult liveDistance = null;
+                string liveLocQuery = ExtractLocationForLiveDistance(userMessage, state?.Draft?.DiaDiem);
+                if (!string.IsNullOrWhiteSpace(liveLocQuery))
+                {
+                    try
+                    {
+                        liveDistance = await GoogleMapsDistanceService.CalculateAsync(null, null, liveLocQuery, detectAmbiguity: true);
+                        if (liveDistance != null && liveDistance.IsAmbiguous && liveDistance.AmbiguousOptions.Count >= 2)
+                        {
+                            return BuildAmbiguousLocationClarificationResult(liveLocQuery, liveDistance.AmbiguousOptions, state);
+                        }
+                    }
+                    catch { liveDistance = null; }
+                }
+
                 var candidateModels = ResolveGeminiModels();
-                string systemInstruction = BuildSystemInstruction(db, snap, availabilityDate, state, channel, uiLang, now);
+                string systemInstruction = BuildSystemInstruction(db, snap, availabilityDate, state, channel, uiLang, now, liveDistance, liveLocQuery);
 
                 foreach (var model in candidateModels)
                 {
@@ -396,7 +421,9 @@ namespace HamaStudio.Helpers
             ChatAiState state,
             string channel,
             string uiLang,
-            DateTime now)
+            DateTime now,
+            TravelDistanceResult liveDistance = null,
+            string liveDistanceQuery = null)
         {
             var contact = GetPublicContactInfo();
             var sb = new StringBuilder();
@@ -430,7 +457,44 @@ namespace HamaStudio.Helpers
             sb.AppendLine($"- Hotline: {contact.Phone} | Email: {contact.Email} | Giờ mở cửa: {contact.Hours}");
             sb.AppendLine($"- Khung giờ nhận chụp chính thức: {string.Join(", ", OfficialSlots)}");
             sb.AppendLine("- Thanh toán & Cọc: Đặt cọc 30% hoặc thanh toán 100% qua VietQR / ATM nội địa; 70% còn lại thanh toán sau buổi chụp. Đơn 'Chờ xác nhận' có thể hủy trong mục Lịch đã đặt.");
+            sb.AppendLine("- Chính sách phí phụ thu di chuyển (pol_travel_200km_v5, tính từ Hama Studio Đà Nẵng):");
+            sb.AppendLine("  • 0 – 10 km (hoặc chụp tại studio): Miễn phí (0 đ).");
+            sb.AppendLine("  • 10 – 30 km: 6.000 đ/km (tối đa 120.000 đ).");
+            sb.AppendLine("  • 30 – 60 km: Trọn gói 500.000 đ.");
+            sb.AppendLine("  • 60 – 120 km: Trọn gói 900.000 đ.");
+            sb.AppendLine("  • 120 – 200 km: Trọn gói 1.600.000 đ.");
+            sb.AppendLine("  • Trên 200 km (hoặc không đo được khoảng cách): Khóa tự động tính phí di chuyển, khách vẫn có thể đặt lịch trước và cần liên hệ trực tiếp Admin để chốt phí phụ thu di chuyển (đơn sẽ gắn cảnh báo 'Liên hệ Studio ngay' và ghi chú 'Chưa chốt phí phụ thu di chuyển').");
+            sb.AppendLine("- QUY TẮC ĐỊA CHỈ MƠ HỒ: CHỈ khi khách nêu địa chỉ mà KHÔNG có tên Tỉnh/Thành phố và hệ thống chưa có số liệu đo thực tế bên dưới, bạn mới lịch sự hỏi lại khách xác nhận rõ Tỉnh/Thành phố kèm 2–3 gợi ý địa chỉ có thể khớp. Nếu khách ĐÃ ghi rõ Tỉnh/Thành phố (vd: Huế, Đà Nẵng, Hội An...) hoặc đã có KẾT QUẢ ĐO KHOẢNG CÁCH THỰC TẾ bên dưới, TUYỆT ĐỐI KHÔNG hỏi lại tỉnh — hãy báo thẳng số km và phí di chuyển chính xác!");
             sb.AppendLine();
+
+            if (liveDistance != null && liveDistance.Success)
+            {
+                var q = liveDistance.Quote ?? TravelFeePolicy.Calculate(liveDistance.DistanceKm);
+                string destLabel = !string.IsNullOrWhiteSpace(liveDistance.ResolvedAddress) ? liveDistance.ResolvedAddress : liveDistanceQuery;
+                sb.AppendLine("=== KẾT QUẢ ĐO KHOẢNG CÁCH & PHÍ DI CHUYỂN THỰC TẾ TỪ HỆ THỐNG (BẮT BUỘC DÙNG SỐ LIỆU NÀY, GHI ĐÈ MỌI TIN NHẮN CŨ) ===");
+                sb.AppendLine($"- Địa điểm khách nhắc tới: \"{liveDistanceQuery}\" → Định vị thực tế: {destLabel}");
+                sb.AppendLine($"- Khoảng cách lái xe ô tô thực tế từ Hama Studio Đà Nẵng: {liveDistance.DistanceKm} km" +
+                    (!string.IsNullOrWhiteSpace(liveDistance.DurationText) ? $" (~{liveDistance.DurationText})" : ""));
+                if (q.IsLockedOutOfRange)
+                {
+                    sb.AppendLine("- Phí di chuyển: KHÓA TỰ ĐỘNG (> 200 km) — cần liên hệ Admin chốt phí phụ thu, vẫn cho khách đặt lịch giữ chỗ trước.");
+                }
+                else
+                {
+                    sb.AppendLine($"- Phí di chuyển áp dụng theo pol_travel_200km_v5: {q.Fee.ToString("N0", ViCulture)} đ ({q.Note})");
+                    sb.AppendLine("- TRẠNG THÁI: NẰM TRONG PHẠM VI 200 KM — TUYỆT ĐỐI KHÔNG NÓI 'trên 200 km' hay 'chưa tính được phí', KỂ CẢ KHI TIN NHẮN CŨ TRƯỚC ĐÓ TỪNG NÓI NHẦM!");
+                    if (state?.Draft?.MaDichVu != null)
+                    {
+                        var draftSvc = snap.Services.FirstOrDefault(s => s.MaDichVu == state.Draft.MaDichVu.Value);
+                        if (draftSvc != null)
+                        {
+                            decimal totalWithTravel = draftSvc.GiaTien + q.Fee;
+                            sb.AppendLine($"- TỔNG TIỀN DỰ KIẾN CHO GÓI ĐANG CHỌN ({draftSvc.TenDichVu}): Giá gói {draftSvc.GiaTien.ToString("N0", ViCulture)} đ + Phí di chuyển {q.Fee.ToString("N0", ViCulture)} đ = {totalWithTravel.ToString("N0", ViCulture)} đ.");
+                        }
+                    }
+                }
+                sb.AppendLine();
+            }
 
             sb.AppendLine("=== DANH MỤC & GÓI DỊCH VỤ ===");
             foreach (var s in snap.Services)
@@ -755,92 +819,6 @@ namespace HamaStudio.Helpers
                     draft.DiaDiem = a.Address.Trim();
                     draft.IsActive = true;
                 }
-            }
-
-            if (partiallyBooked.Any())
-            {
-                sb.AppendLine("- **Gói đã có khách đặt một phần (vẫn còn chỗ):**");
-                foreach (var line in partiallyBooked) sb.AppendLine("  " + line);
-            }
-
-            if (fullyBooked.Any())
-            {
-                sb.AppendLine("- **Gói đã kín lịch trong ngày:**");
-                foreach (var line in fullyBooked) sb.AppendLine("  " + line);
-            }
-
-            return sb.ToString().Trim();
-        }
-
-        private static string BuildSystemInstruction(MongoDBContext db, StudioSnapshot snap, DateTime? queriedDate, ChatBookingDraft draft, string uiLang)
-        {
-            var contact = GetPublicContactInfo();
-            var sb = new StringBuilder();
-
-            sb.AppendLine("Bạn là Trợ lý AI chính thức của Hama Studio (studio chụp ảnh nghệ thuật tại Đà Nẵng).");
-            sb.AppendLine("NHIỆM VỤ:");
-            sb.AppendLine("1. Phân tích ngôn ngữ tự nhiên của khách hàng và CHỈ trả lời dựa trên DỮ LIỆU DATABASE HAMA STUDIO bên dưới.");
-            sb.AppendLine("2. Trả lời thân thiện, ngắn gọn, ĐÚNG TRỌNG TÂM câu hỏi khách vừa nêu, đúng ngôn ngữ khách dùng (ưu tiên: " + (string.IsNullOrEmpty(uiLang) ? "vi" : uiLang) + ").");
-            sb.AppendLine("   - PHÂN BIỆT RÕ CÂU HỎI TRA CỨU (hỏi lịch trống ngày mai/ngày cụ thể, hỏi bảng giá, so sánh gói, hỏi dịch vụ bổ sung...) VỚI YÊU CẦU ĐẶT LỊCH: Nếu khách chỉ đang HỎI (ví dụ: 'ngày mai còn trống những gói nào?', 'gói nào rẻ nhất?'), hãy trả lời TRỰC TIẾP câu hỏi dựa trên dữ liệu bên dưới — TUYỆT ĐỐI KHÔNG tự ý tạo bản nháp đặt lịch hay coi nội dung câu hỏi là địa chỉ.");
-            sb.AppendLine("3. HỖ TRỢ ĐẶT LỊCH NHANH: Chỉ khi khách thể hiện ý định ĐẶT LỊCH (hoặc gửi đủ cụm tên gói + ngày + giờ + địa chỉ), bạn mới ánh xạ sang đúng MaDichVu, ngày (yyyy-MM-dd từ hôm nay " + DateTime.Today.ToString("yyyy-MM-dd") + " trở đi), giờ (5 khung giờ chính thức: 08:00, 10:00, 14:00, 16:00, 19:00), và địa chỉ (hoặc 'Chụp tại Hama Studio (123 Võ Nguyên Giáp, Ngũ Hành Sơn, Đà Nẵng)' nếu khách chọn chụp tại studio).");
-            sb.AppendLine("   - Nếu khách muốn đặt lịch nhưng còn thiếu thông tin nào (gói chụp / ngày / giờ / địa chỉ), hãy hỏi ngắn gọn những mục còn thiếu và gợi ý các gói phù hợp.");
-            sb.AppendLine("   - Khi đã xác định ĐỦ cả 4 thông tin (serviceId, date định dạng yyyy-MM-dd từ hôm nay " + DateTime.Today.ToString("yyyy-MM-dd") + " trở đi, slot thuộc 08:00/10:00/14:00/16:00/19:00, address), hãy trả lời ngắn gọn rằng bạn đã lên lịch dự kiến và BẮT BUỘC gắn ở dòng cuối cùng đúng định dạng:");
-            sb.AppendLine("     [[BOOKING_DRAFT:{\"serviceId\":1,\"date\":\"2026-12-25\",\"slot\":\"14:00\",\"address\":\"123 Võ Nguyên Giáp, Đà Nẵng\"}]]");
-            sb.AppendLine("   - Hệ thống server sẽ tự động kiểm tra lịch trống thực tế trong MongoDB và hiển thị thẻ Xác nhận lịch / Chỉnh sửa lịch cho khách.");
-            sb.AppendLine($"4. QUY TẮC NGOÀI PHẠM VI DATABASE: Nếu câu hỏi KHÔNG có trong dữ liệu bên dưới (thương lượng giảm giá riêng, khiếu nại, concept thiết kế riêng chưa có trong bảng giá, hợp tác, câu hỏi ngoài Hama Studio...), KHÔNG bịa đặt; mời khách liên hệ Admin và thêm đúng `{ContactMarker}` ở dòng cuối cùng.");
-            sb.AppendLine();
-
-            if (draft != null && draft.IsActive)
-            {
-                sb.AppendLine("=== THÔNG TIN LỊCH KHÁCH ĐANG ĐIỀN DỞ TRONG PHIÊN NÀY ===");
-                sb.AppendLine($"- MaDichVu: {(draft.MaDichVu.HasValue ? draft.MaDichVu.Value.ToString() : "chưa có")}");
-                sb.AppendLine($"- NgayChup: {(string.IsNullOrEmpty(draft.NgayChup) ? "chưa có" : draft.NgayChup)}");
-                sb.AppendLine($"- KhungGio: {(string.IsNullOrEmpty(draft.KhungGio) ? "chưa có" : draft.KhungGio)}");
-                sb.AppendLine($"- DiaDiem: {(string.IsNullOrEmpty(draft.DiaDiem) ? "chưa có" : draft.DiaDiem)}");
-                sb.AppendLine();
-            }
-
-            sb.AppendLine("=== THÔNG TIN CÔNG KHAI HAMA STUDIO ===");
-            sb.AppendLine($"- Ngày hiện tại: {DateTime.Today:dd/MM/yyyy} ({DateTime.Today:yyyy-MM-dd})");
-            sb.AppendLine($"- Tên studio: {contact.StudioName} (thành lập năm 2019)");
-            sb.AppendLine($"- Địa chỉ: {contact.Address}");
-            sb.AppendLine($"- Hotline / Điện thoại: {contact.Phone}");
-            sb.AppendLine($"- Email công khai: {contact.Email}");
-            sb.AppendLine($"- Giờ mở cửa: {contact.Hours}");
-            sb.AppendLine($"- Khung giờ nhận chụp chính thức: {string.Join(", ", OfficialSlots)}");
-            sb.AppendLine("- Quy trình thanh toán: Đặt cọc 30% hoặc thanh toán 100% qua VietQR / ATM nội địa; 70% còn lại thanh toán sau buổi chụp.");
-            sb.AppendLine("- Chính sách phí phụ thu di chuyển (pol_travel_200km_v5, tính từ Hama Studio Đà Nẵng):");
-            sb.AppendLine("  • 0 – 10 km (hoặc chụp tại studio): Miễn phí (0 đ).");
-            sb.AppendLine("  • 10 – 30 km: 6.000 đ/km (tối đa 120.000 đ).");
-            sb.AppendLine("  • 30 – 60 km: Trọn gói 500.000 đ.");
-            sb.AppendLine("  • 60 – 120 km: Trọn gói 900.000 đ.");
-            sb.AppendLine("  • 120 – 200 km: Trọn gói 1.600.000 đ.");
-            sb.AppendLine("  • Trên 200 km (hoặc không đo được khoảng cách): Khóa tự động tính phí di chuyển, khách vẫn có thể đặt lịch trước và cần liên hệ trực tiếp Admin để chốt phí phụ thu di chuyển (đơn sẽ gắn cảnh báo 'Liên hệ Studio ngay' và ghi chú 'Chưa chốt phí phụ thu di chuyển').");
-            sb.AppendLine();
-
-            sb.AppendLine("=== DANH MỤC DỊCH VỤ (MongoDB: DanhMucDichVu) ===");
-            foreach (var c in snap.Categories)
-                sb.AppendLine($"- [ID {c.MaDanhMuc}] {c.TenDanhMuc}");
-            sb.AppendLine();
-
-            sb.AppendLine("=== DANH SÁCH GÓI DỊCH VỤ (MongoDB: DichVu + DacQuyen + DichVuBoSung + DanhGia) ===");
-            foreach (var s in snap.Services)
-            {
-                string catName = s.DanhMucDichVu != null ? s.DanhMucDichVu.TenDanhMuc : "Chưa phân loại";
-                sb.AppendLine($"* serviceId={s.MaDichVu}: {s.TenDichVu} | Danh mục: {catName} | Giá: {s.GiaTien.ToString("N0", ViCulture)} đ | Giới hạn ekip/khung giờ: {s.GioiHanTho}");
-                if (!string.IsNullOrWhiteSpace(s.MoTa))
-                    sb.AppendLine($"  Mô tả: {s.MoTa}");
-                if (s.DacQuyens != null && s.DacQuyens.Any())
-                    sb.AppendLine("  Đặc quyền: " + string.Join("; ", s.DacQuyens.Select(p => $"{p.TieuDe}: {p.NoiDung}")));
-                if (s.DichVuBoSungs != null && s.DichVuBoSungs.Any())
-                    sb.AppendLine("  Dịch vụ bổ sung: " + string.Join("; ", s.DichVuBoSungs.Select(a => $"{a.TenDVBS} (+{a.GiaTien.ToString("N0", ViCulture)} đ)")));
-                if (snap.ReviewCountByService.TryGetValue(s.MaDichVu, out int revCnt) && revCnt > 0)
-                    sb.AppendLine($"  Đánh giá: {snap.AvgRatingByService[s.MaDichVu]:F1}/5 sao ({revCnt} lượt)");
-            }
-            sb.AppendLine();
-
-            if (snap.Reviews.Any())
-                sb.AppendLine($"=== ĐÁNH GIÁ STUDIO: {snap.OverallAvgRating:F1}/5 sao ({snap.Reviews.Count} lượt) ===");
 
                 string candidateName = !string.IsNullOrWhiteSpace(a.CustomerName) ? a.CustomerName.Trim() : msgName;
                 if (!string.IsNullOrWhiteSpace(candidateName))
@@ -977,6 +955,227 @@ namespace HamaStudio.Helpers
             res.FollowUpSuggestions.Add("Bảng giá các gói chụp hiện có?");
             res.FollowUpSuggestions.Add("Tư vấn concept riêng với nhân viên");
             return res;
+        }
+
+        private static async Task<ChatReplyResult> TryAnswerTravelDistanceQueryAsync(string userMessage, ChatAiState state)
+        {
+            if (string.IsNullOrWhiteSpace(userMessage)) return null;
+
+            string norm = ChatNlpParsers.NormalizeText(userMessage);
+            bool isDistanceOrFeeQuery =
+                Regex.IsMatch(norm, @"\b(bao nhieu km|may km|bao xa|khoang cach|cach.*bao xa)\b") ||
+                Regex.IsMatch(norm, @"\b(phi di chuyen|phu thu di chuyen|phi di lai|tien di chuyen)\b") ||
+                Regex.IsMatch(norm, @"\b(tu day|tu studio|tu hama)\s+(ra|den|toi|di|vo|vao)\b");
+
+            if (!isDistanceOrFeeQuery) return null;
+
+            // Nếu khách đang gửi trọn vẹn yêu cầu đặt lịch (có cả gói/ngày/giờ) thì để luồng đặt lịch xử lý
+            if (Regex.IsMatch(norm, @"\b(dat lich|book lich)\b") &&
+                ChatNlpParsers.TryExtractTimeSlot(userMessage, out _) != null)
+            {
+                return null;
+            }
+
+            string destination = ExtractDestinationFromDistanceQuery(userMessage);
+            if (string.IsNullOrWhiteSpace(destination) || destination.Length < 2)
+            {
+                return null; // Khách chỉ hỏi chung về bảng chính sách phí di chuyển -> để Gemini trả lời bảng giá
+            }
+
+            var dist = await GoogleMapsDistanceService.CalculateAsync(null, null, destination, detectAmbiguity: true);
+            if (dist != null && dist.IsAmbiguous && dist.AmbiguousOptions.Count >= 2)
+            {
+                return BuildAmbiguousLocationClarificationResult(destination, dist.AmbiguousOptions, state);
+            }
+            if (dist == null || !dist.Success)
+            {
+                return null;
+            }
+
+            var quote = dist.Quote ?? TravelFeePolicy.Calculate(dist.DistanceKm);
+            string displayDest = !string.IsNullOrWhiteSpace(dist.ResolvedAddress) ? dist.ResolvedAddress : destination;
+            string durationPart = !string.IsNullOrWhiteSpace(dist.DurationText) ? $" (khoảng **{dist.DurationText}** đi ô tô)" : "";
+
+            var sb = new StringBuilder();
+            sb.AppendLine($"Dạ, khoảng cách lái xe ô tô từ **Hama Studio (123 Võ Nguyên Giáp, Đà Nẵng)** đến **{displayDest}** là khoảng **{dist.DistanceKm} km**{durationPart} ạ.");
+            sb.AppendLine();
+
+            bool needsAdmin = false;
+            if (quote.IsLockedOutOfRange)
+            {
+                needsAdmin = true;
+                sb.AppendLine($"- **Phí phụ thu di chuyển:** Khoảng cách **{dist.DistanceKm} km** vượt quá **200 km**, nên hệ thống khóa tự động tính phí.");
+                sb.AppendLine("- Anh/chị vẫn có thể **đặt lịch giữ chỗ trước** trên hệ thống (đơn sẽ gắn ghi chú *\"Chưa chốt phí phụ thu di chuyển\"*) và **liên hệ trực tiếp Admin** để chốt phí phụ thu nhé!");
+            }
+            else if (quote.Fee == 0)
+            {
+                sb.AppendLine("- **Phí di chuyển:** **Miễn phí (0 ₫)** (nằm trong bán kính 0 – 10 km).");
+            }
+            else
+            {
+                string ruleDesc = dist.DistanceKm <= 30
+                    ? "6.000 ₫/km (vùng 10 – 30 km, tối đa 120.000 ₫)"
+                    : dist.DistanceKm <= 60
+                        ? "trọn gói vùng 30 – 60 km"
+                        : dist.DistanceKm <= 120
+                            ? "trọn gói vùng 60 – 120 km"
+                            : "trọn gói vùng 120 – 200 km";
+                sb.AppendLine($"- **Phí di chuyển áp dụng:** **{quote.Fee.ToString("N0", ViCulture)} ₫** ({ruleDesc}).");
+            }
+
+            var res = new ChatReplyResult
+            {
+                Reply = sb.ToString().Trim(),
+                PoweredBy = dist.UsedGeminiAi ? "gemini+routing" : "routing-engine",
+                NeedsAdminContact = needsAdmin,
+                ContactInfo = needsAdmin ? GetPublicContactInfo() : null,
+                BookingProposal = null, // KHÔNG đính nhầm phiếu đặt lịch cũ khi khách chỉ hỏi khoảng cách
+                UpdatedState = state,
+                UpdatedDraft = state?.Draft
+            };
+
+            res.QuickLinks.Add(new ChatQuickLink
+            {
+                Label = "Đặt lịch & đo bản đồ chi tiết",
+                Url = "/Booking?address=" + Uri.EscapeDataString(destination)
+            });
+            res.FollowUpSuggestions.Add("Bảng giá các gói chụp hiện có?");
+            res.FollowUpSuggestions.Add("Tôi muốn đặt lịch chụp tại địa điểm này");
+            return res;
+        }
+
+        private static ChatReplyResult BuildAmbiguousLocationClarificationResult(string rawLocation, List<string> options, ChatAiState state)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine($"Dạ, địa chỉ **\"{rawLocation}\"** hiện có nhiều địa điểm trùng hoặc gần giống nhau ở các tỉnh/thành khác nhau. Để em tính khoảng cách và phí di chuyển chính xác nhất, anh/chị vui lòng xác nhận giúp em là địa điểm nào dưới đây (hoặc bổ sung thêm tên **Tỉnh/Thành phố**) nhé:");
+            sb.AppendLine();
+            foreach (var opt in options)
+            {
+                sb.AppendLine($"- **{opt}**");
+            }
+
+            var res = new ChatReplyResult
+            {
+                Reply = sb.ToString().Trim(),
+                PoweredBy = "location-clarification",
+                NeedsAdminContact = false,
+                BookingProposal = null,
+                UpdatedState = state,
+                UpdatedDraft = state?.Draft
+            };
+
+            foreach (var opt in options.Take(3))
+            {
+                res.FollowUpSuggestions.Add("Chụp ở " + opt + " thì phí di chuyển bao nhiêu?");
+            }
+            return res;
+        }
+
+        private static string ExtractDestinationFromDistanceQuery(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return "";
+            string s = raw.Trim();
+
+            // 1. Khớp mẫu: "từ đây/studio (ra|đến|tới|đi|vào|vô) <địa điểm> (là bao nhiêu|bao nhiêu|mấy|bao xa|...)"
+            var m1 = Regex.Match(
+                s,
+                @"(?:từ\s+(?:đây|studio|hama(?:\s+studio)?|đà\s+nẵng)|tu\s+(?:day|studio|hama|da\s+nang)|khoảng\s+cách(?:\s+(?:đến|tới|đi|ra))?|khoang\s+cach(?:\s+(?:den|toi|di|ra))?|(?:phí|phụ\s+thu)\s+(?:di\s+chuyển|đi\s+lại)\s+(?:ra|đến|tới|đi|về|vào|tại|ở)?|(?:phi|phu\s+thu)\s+(?:di\s+chuyen|di\s+lai)\s+(?:ra|den|toi|di|ve|vao|tai|o)?)\s*(?:ra|đến|tới|đi|vào|vô|về|tại|ở|den|toi|di|vao|vo|ve|tai|o)?\s+(.+)",
+                RegexOptions.IgnoreCase);
+
+            string candidate = m1.Success ? m1.Groups[1].Value : s;
+
+            // Cắt bỏ phần câu hỏi ở đuôi
+            candidate = Regex.Replace(
+                candidate,
+                @"\s*(?:là\s+)?(?:khoảng\s+)?(?:mất\s+|hết\s+|tính\s+)?(?:bao\s+nhiêu|bao\s+nhieu|mấy|may|bao\s+xa|nhiêu|nhieu|thế\s+nào|the\s+nao|như\s+thế\s+nào|sao|không|khong|ko|ạ|nhỉ|nhé|vậy|vây|hả|ha|km|cây\s+số|phí\s+di\s+chuyển|phi\s+di\s+chuyen|tiền\s+di\s+chuyển).*$",
+                "",
+                RegexOptions.IgnoreCase);
+
+            // Cắt bỏ từ nối thừa ở đầu/cuối
+            candidate = Regex.Replace(candidate, @"^(?:ra|đến|tới|đi|vào|vô|tại|ở|den|toi|di|vao|vo|tai|o)\s+", "", RegexOptions.IgnoreCase);
+            candidate = candidate.Trim(' ', '?', '.', ',', '!', ':', ';', '-', '–');
+
+            string normCand = ChatNlpParsers.NormalizeText(candidate);
+            // Loại các chuỗi chung chung không phải địa điểm cụ thể
+            if (string.IsNullOrWhiteSpace(normCand) ||
+                normCand == "studio" ||
+                normCand == "hama studio" ||
+                normCand == "nhu the nao" ||
+                normCand == "ra sao" ||
+                normCand == "bao nhieu" ||
+                normCand.StartsWith("chinh sach") ||
+                normCand.StartsWith("quy dinh") ||
+                normCand.StartsWith("tinh "))
+            {
+                return "";
+            }
+
+            return candidate;
+        }
+
+        private static string ExtractLocationForLiveDistance(string userMessage, string draftAddress)
+        {
+            if (string.IsNullOrWhiteSpace(userMessage)) return "";
+            string norm = ChatNlpParsers.NormalizeText(userMessage);
+
+            // Bỏ qua nếu khách chỉ nói chụp tại studio
+            if (Regex.IsMatch(norm, @"\b(tai studio|o studio|hama studio)\b"))
+                return "";
+
+            // 1. Thử trích xuất địa điểm từ cụm "chụp ở / chụp tại / ở / tại <địa điểm>" (GIỮ NGUYÊN DẤU PHẨY trong địa chỉ, vd: "01 la hối, hội an")
+            var m = Regex.Match(
+                userMessage,
+                @"(?:chụp\s+(?:ở|tại)|chup\s+(?:o|tai)|địa\s+điểm(?:\s+là)?|dia\s+diem(?:\s+la)?|(?:ở|tại)\s+(?=nội\s+thành|tp|thành\s+phố|tỉnh|huế|hội\s+an|đà\s+nẵng|quảng|hà\s+nội|hồ\s+chí\s+minh|sài\s+gòn|nha\s+trang|đà\s+lạt|bà\s+nà|quy\s+nhơn|vinh|hà\s+tĩnh|nghệ\s+an|\d+))\s*([^.;?!\n]+)",
+                RegexOptions.IgnoreCase);
+
+            if (m.Success)
+            {
+                string loc = m.Groups[1].Value.Trim();
+                // Cắt các cụm hỏi giá/đặt lịch dính phía sau (kể cả sau dấu phẩy)
+                loc = Regex.Replace(
+                    loc,
+                    @"[\s,]*(?:thì\s+sao|thi\s+sao|thì\s+thế\s+nào|thi\s+the\s+nao|tính\s+tổng|tinh\s+tong|tổng\s+tiền|tong\s+tien|tính\s+tiền|tinh\s+tien|bao\s+nhiêu|bao\s+nhieu|hết\s+bao|het\s+bao|giá\s+bao|gia\s+bao|mất\s+bao|mat\s+bao|phí\s+bao|phi\s+bao|là\s+bao|la\s+bao|nhé|ạ|nhỉ|cho\s+tôi|cho\s+em|cho\s+mình|cho\s+anh|cho\s+chị).*$",
+                    "",
+                    RegexOptions.IgnoreCase).Trim(' ', ',', '.', '?', '!');
+                if (loc.Length >= 3)
+                    return loc;
+            }
+
+            // 2. Trường hợp khách hỏi ngắn gọn không có từ "ở/tại" (vd: "100 trần phú huế thì sao", "100 trần phú thì sao", "cầu vàng bà nà thì sao")
+            string strippedShort = Regex.Replace(
+                userMessage.Trim(),
+                @"^(?:nếu|neu|còn|con|vậy|vay|thế|the)\s+",
+                "",
+                RegexOptions.IgnoreCase);
+            bool hasFollowUpTail = Regex.IsMatch(
+                strippedShort,
+                @"[\s,]*(?:thì\s+sao|thi\s+sao|thì\s+thế\s+nào|thi\s+the\s+nao|tính\s+tổng|tinh\s+tong|tổng\s+tiền|tong\s+tien|phí\s+bao\s+nhiêu|phi\s+bao\s+nhieu|bao\s+nhiêu\s+tiền|bao\s+nhieu\s+tien)\s*\??$",
+                RegexOptions.IgnoreCase);
+            string cleanedShort = Regex.Replace(
+                strippedShort,
+                @"[\s,]*(?:thì\s+sao|thi\s+sao|thì\s+thế\s+nào|thi\s+the\s+nao|tính\s+tổng|tinh\s+tong|tổng\s+tiền|tong\s+tien|tính\s+tiền|tinh\s+tien|bao\s+nhiêu|bao\s+nhieu|hết\s+bao|het\s+bao|giá\s+bao|gia\s+bao|mất\s+bao|mat\s+bao|phí\s+bao|phi\s+bao|là\s+bao|la\s+bao|nhé|ạ|nhỉ|cho\s+tôi|cho\s+em|cho\s+mình|cho\s+anh|cho\s+chị).*$",
+                "",
+                RegexOptions.IgnoreCase).Trim(' ', ',', '.', '?', '!');
+
+            bool looksLikeAddress =
+                Regex.IsMatch(cleanedShort, @"^\d+[a-zA-Z]?\s+\S+") ||
+                Regex.IsMatch(ChatNlpParsers.NormalizeText(cleanedShort), @"\b(duong|pho|phuong|quan|huyen|xa|tinh|thanh pho|tp|hue|hoi an|da nang|quang nam|quang binh|quang tri|quang ngai|ha noi|sai gon|ho chi minh|ha tinh|nghe an|nha trang|da lat|ba na|quy nhon)\b");
+
+            if (cleanedShort.Length >= 3 && (looksLikeAddress || (hasFollowUpTail && cleanedShort.Split(' ').Length <= 8 && !Regex.IsMatch(norm, @"\b(goi|dich vu|gia|bang gia|lich|gio|ngay)\b"))))
+            {
+                return cleanedShort;
+            }
+
+            // 3. Nếu khách hỏi tổng tiền / chi phí / phí di chuyển và trong bản nháp đã có địa điểm ngoài studio
+            bool asksCost = Regex.IsMatch(norm, @"\b(tong tien|tinh tien|tinh tong|chi phi|bao nhieu tien|het bao nhieu|phi di chuyen|phu thu)\b");
+            if (asksCost && !string.IsNullOrWhiteSpace(draftAddress))
+            {
+                string normDraft = ChatNlpParsers.NormalizeText(draftAddress);
+                if (!normDraft.Contains("hama studio") && !normDraft.Contains("tai studio"))
+                    return draftAddress.Trim();
+            }
+
+            return "";
         }
 
         private static void AttachRelevantLinks(ChatReplyResult res, string userMessage, StudioSnapshot snap, ChatAiState state)

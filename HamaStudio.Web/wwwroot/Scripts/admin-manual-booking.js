@@ -428,12 +428,12 @@
             var patterns = [];
             state.provinces.forEach(function (p) {
                 var core = stripAdminPrefix(normalizeText(p.name), 'province');
-                if (core.length >= 4) patterns.push({ text: core, province: p });
+                if (core.length >= 3) patterns.push({ text: core, province: p });
                 var fullP = normalizeText(p.name);
                 if (fullP !== core) patterns.push({ text: fullP, province: p });
             });
             Object.keys(PROVINCE_ALIASES).forEach(function (alias) {
-                if (alias.length >= 4) {
+                if (alias.length >= 3) {
                     var p = matchProvince(alias);
                     if (p) patterns.push({ text: alias, province: p });
                 }
@@ -896,9 +896,9 @@
                 var preferredProv = parsed.detectedProvince;
                 if (shouldAutoFill) {
                     if (parsed.detectedProvince) {
-                        queries.push(soNha + ', Việt Nam');
                         var streetOnly = cleanStreetFromAddress(soNha, parsed.detectedProvince.name, '', '');
                         if (streetOnly && streetOnly !== soNha) queries.push(streetOnly + ', ' + parsed.detectedProvince.name + ', Việt Nam');
+                        queries.push(soNha + ', Việt Nam');
                     } else if (tinh && tinh.value) {
                         var selTinhName = tinh.options[tinh.selectedIndex].getAttribute('data-name') || '';
                         var selQuanName = (quan && quan.value) ? (quan.options[quan.selectedIndex].getAttribute('data-name') || '') : '';
@@ -939,13 +939,21 @@
                 }
             }
 
-            var osrmUrl = 'https://router.project-osrm.org/route/v1/driving/' + STUDIO_COORDS.lon + ',' + STUDIO_COORDS.lat + ';' + dest.lon + ',' + dest.lat + '?overview=false';
-            var rRes = await fetch(osrmUrl);
+            var distQs = new URLSearchParams();
+            if (dest && typeof dest.lat === 'number' && typeof dest.lon === 'number') {
+                distQs.set('lat', String(dest.lat));
+                distQs.set('lon', String(dest.lon));
+            }
+            var composedAddr = getComposedAddress();
+            if (composedAddr) distQs.set('address', composedAddr);
+            var rRes = await fetch('/Booking/CalculateTravelDistance?' + distQs.toString());
             var rData = await rRes.json();
-            if (!rData || !rData.routes || !rData.routes.length) throw new Error('Không đo được tuyến đường.');
+            if (!rData || !rData.success) throw new Error((rData && rData.message) || 'Không đo được tuyến đường.');
             if (requestId !== state.distanceRequestId) return false;
 
-            var km = Math.round(rData.routes[0].distance / 1000);
+            var km = rData.distanceKm;
+            var sourceTag = rData.usedGeminiAi ? ' (AI + Đường bộ)' : '';
+            var durTag = rData.durationText ? (' ~' + rData.durationText) : '';
             state.distanceKm = km;
             var fee = 0;
             var isOverMax = km > 200;
@@ -958,7 +966,7 @@
             }
             state.travelFee = fee;
             state.distanceCalculated = true;
-            state.calculatedAddress = getComposedAddress();
+            state.calculatedAddress = composedAddr;
             var feeInput = $('mb-travel-fee');
             if (feeInput) {
                 feeInput.value = String(fee);
@@ -968,19 +976,19 @@
 
             if (distBox) {
                 if (isOverMax) {
-                    distBox.innerHTML = '<span style="color:var(--red);font-weight:700"><i class="bi bi-lock-fill"></i> Khoảng cách: ' + km + ' km (vượt 200 km) — Khóa tự động tính phí. Admin vui lòng chốt & nhập phí phụ thu thỏa thuận bên dưới (hoặc để 0 nếu chưa chốt).</span>';
+                    distBox.innerHTML = '<span style="color:var(--red);font-weight:700"><i class="bi bi-lock-fill"></i> Khoảng cách' + sourceTag + ': ' + km + ' km' + durTag + ' (vượt 200 km) — Khóa tự động tính phí. Admin vui lòng chốt & nhập phí phụ thu thỏa thuận bên dưới (hoặc để 0 nếu chưa chốt).</span>';
                 } else if (fee === 0) {
-                    distBox.innerHTML = '<span style="color:var(--green);font-weight:700"><i class="bi bi-check-circle-fill"></i> Khoảng cách: ' + km + ' km — Miễn phí di chuyển</span>';
+                    distBox.innerHTML = '<span style="color:var(--green);font-weight:700"><i class="bi bi-check-circle-fill"></i> Khoảng cách' + sourceTag + ': ' + km + ' km' + durTag + ' — Miễn phí di chuyển</span>';
                 } else if (fee > TRAVEL_FEE_CONFIRMATION_THRESHOLD) {
                     distBox.style.color = 'var(--red)';
                     distBox.style.backgroundColor = '#fff5f5';
                     distBox.style.borderColor = 'var(--red)';
-                    distBox.innerHTML = '<span style="color:var(--red);font-weight:700"><i class="bi bi-exclamation-triangle-fill"></i> Khoảng cách: ' + km + ' km — Phí di chuyển: ' + fmtMoney(fee) + '</span>';
+                    distBox.innerHTML = '<span style="color:var(--red);font-weight:700"><i class="bi bi-exclamation-triangle-fill"></i> Khoảng cách' + sourceTag + ': ' + km + ' km' + durTag + ' — Phí di chuyển: ' + fmtMoney(fee) + '</span>';
                 } else {
                     distBox.style.color = '';
                     distBox.style.backgroundColor = '';
                     distBox.style.borderColor = '';
-                    distBox.innerHTML = '<span style="color:#9a6b16;font-weight:700"><i class="bi bi-geo-alt-fill"></i> Khoảng cách: ' + km + ' km — Phí di chuyển: ' + fmtMoney(fee) + '</span>';
+                    distBox.innerHTML = '<span style="color:#9a6b16;font-weight:700"><i class="bi bi-geo-alt-fill"></i> Khoảng cách' + sourceTag + ': ' + km + ' km' + durTag + ' — Phí di chuyển: ' + fmtMoney(fee) + '</span>';
                 }
             }
             updateSummary();

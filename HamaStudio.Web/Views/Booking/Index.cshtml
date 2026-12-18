@@ -518,6 +518,8 @@
         <input type="hidden" id="hTongTienThucTe" name="TongTienThucTe" value="0" />
         <input type="hidden" id="hChuaChotPhiDiChuyen" name="ChuaChotPhiDiChuyen" value="false" />
         <input type="hidden" id="hKhoangCachKm" name="KhoangCachKm" value="" />
+        <input type="hidden" id="hDaXacNhanPhiDiChuyen" name="DaXacNhanPhiDiChuyen" value="false" />
+        <input type="hidden" id="hPhiDiChuyenDaXacNhan" name="PhiDiChuyenDaXacNhan" value="0" />
 
         <!-- ==================== STEP 1: FILL INFO ==================== -->
         <div id="step1Container">
@@ -1174,13 +1176,16 @@
 
         function resetTravelFeeConfirmation() {
             confirmedTravelFee = null;
-            document.getElementById('hDaXacNhanPhiDiChuyen').value = 'false';
-            document.getElementById('hPhiDiChuyenDaXacNhan').value = '0';
+            var elConfirm = document.getElementById('hDaXacNhanPhiDiChuyen');
+            var elFee = document.getElementById('hPhiDiChuyenDaXacNhan');
+            if (elConfirm) elConfirm.value = 'false';
+            if (elFee) elFee.value = '0';
         }
 
         function isCurrentTravelFeeConfirmed() {
+            var elConfirm = document.getElementById('hDaXacNhanPhiDiChuyen');
             return confirmedTravelFee === travelFee &&
-                document.getElementById('hDaXacNhanPhiDiChuyen').value === 'true';
+                elConfirm && elConfirm.value === 'true';
         }
 
         function selectPackage(card) {
@@ -1860,12 +1865,12 @@
                 var provincePatterns = [];
                 allProvinces.forEach(p => {
                     var core = stripAdminPrefix(normalizeText(p.name), 'province');
-                    if (core.length >= 4) provincePatterns.push({ text: core, province: p });
+                    if (core.length >= 3) provincePatterns.push({ text: core, province: p });
                     var fullP = normalizeText(p.name);
                     if (fullP !== core) provincePatterns.push({ text: fullP, province: p });
                 });
                 Object.keys(PROVINCE_ALIASES).forEach(alias => {
-                    if (alias.length >= 4) {
+                    if (alias.length >= 3) {
                         var p = matchProvince(alias);
                         if (p) provincePatterns.push({ text: alias, province: p });
                     }
@@ -2159,34 +2164,50 @@
         // Tọa độ mốc xuất phát: Hama Studio Đà Nẵng (123 Ngô Quyền, Đà Nẵng)
         const STUDIO_COORDS = { lat: 16.09498, lon: 108.24488 };
 
-        // Chọn ứng viên ArcGIS tốt nhất (tránh nhầm lẫn sau sáp nhập tỉnh như Bà Rịa - HCM)
+        // Chọn ứng viên ArcGIS tốt nhất (ưu tiên tuyệt đối đúng Tỉnh/Thành phố khách đã nhập)
         function pickBestArcGisCandidate(candidates, preferredProvince) {
             if (!candidates || candidates.length === 0) return null;
-            if (!preferredProvince || candidates.length === 1) return candidates[0];
+            if (!preferredProvince) return candidates[0];
 
             var prefCore = stripAdminPrefix(normalizeText(preferredProvince.name), 'province');
-            var topScore = candidates[0].score || 0;
-            var nearTop = candidates.filter(c => (c.score || 0) >= topScore - 5);
-
-            var scored = nearTop.map(c => {
+            function matchesPreferredProvince(c) {
                 var attr = c.attributes || {};
-                var bonus = 0;
                 var regProv = matchProvince(attr.Region);
-                if (regProv && String(regProv.code) === String(preferredProvince.code)) bonus += 10;
+                // Nếu ArcGIS xác định rõ Region là tỉnh KHÁC (vd: Hà Nội khi khách tìm Huế) -> loại ngay!
+                if (regProv && String(regProv.code) !== String(preferredProvince.code)) return false;
+                if (regProv && String(regProv.code) === String(preferredProvince.code)) return true;
 
-                var cityNorm = normalizeText(attr.City);
                 var cityProv = matchProvince(attr.City);
-                if (cityNorm && (cityNorm === prefCore || stripAdminPrefix(cityNorm, 'province') === prefCore)) {
-                    bonus += 5;
-                } else if (cityProv && String(cityProv.code) !== String(preferredProvince.code)) {
-                    // Phạt nhẹ nếu City là tên của một tỉnh khác (vd: Bà Rịa khi user tìm TP HCM)
-                    bonus -= 8;
-                }
-                return { candidate: c, total: (c.score || 0) + bonus };
-            });
+                if (cityProv && String(cityProv.code) !== String(preferredProvince.code)) return false;
+                if (cityProv && String(cityProv.code) === String(preferredProvince.code)) return true;
 
-            scored.sort((a, b) => b.total - a.total);
-            return scored[0].candidate;
+                var subProv = matchProvince(attr.Subregion);
+                if (subProv && String(subProv.code) === String(preferredProvince.code)) return true;
+
+                return false;
+            }
+
+            var matching = candidates.filter(matchesPreferredProvince);
+            if (matching.length > 0) {
+                var topMatchScore = matching[0].score || 0;
+                var nearTopMatch = matching.filter(c => (c.score || 0) >= topMatchScore - 5);
+                var scored = nearTopMatch.map(c => {
+                    var attr = c.attributes || {};
+                    var bonus = 0;
+                    var cityNorm = normalizeText(attr.City);
+                    var cityProv = matchProvince(attr.City);
+                    if (cityNorm && (cityNorm === prefCore || stripAdminPrefix(cityNorm, 'province') === prefCore)) {
+                        bonus += 5;
+                    } else if (cityProv && String(cityProv.code) !== String(preferredProvince.code)) {
+                        bonus -= 8;
+                    }
+                    return { candidate: c, total: (c.score || 0) + bonus };
+                });
+                scored.sort((a, b) => b.total - a.total);
+                return scored[0].candidate;
+            }
+
+            return null; // Không chọn nhầm tỉnh khác (vd: nhập Huế nhưng ArcGIS trả Hà Nội)
         }
 
         async function geocodeWithArcGis(queries, preferredProvince) {
@@ -2198,6 +2219,7 @@
                     
                     if (data && data.candidates && data.candidates.length > 0) {
                         const best = pickBestArcGisCandidate(data.candidates, preferredProvince);
+                        if (!best) continue;
                         return {
                             lat: best.location.y,
                             lon: best.location.x,
@@ -2420,13 +2442,62 @@
 
             try {
                 var queries = [
-                    `${rawVal}, Việt Nam`,
-                    `${cleanStreetFromAddress(rawVal, parsed.detectedProvince.name, '', '')}, ${parsed.detectedProvince.name}, Việt Nam`
+                    `${cleanStreetFromAddress(rawVal, parsed.detectedProvince.name, '', '')}, ${parsed.detectedProvince.name}, Việt Nam`,
+                    `${rawVal}, Việt Nam`
                 ];
                 var geo = await geocodeWithArcGis(queries, parsed.detectedProvince);
                 if (reqId !== autoFillRequestId) return; // Có lần nhập mới hơn
 
                 if (!geo) {
+                    // Dự phòng bằng server (Nominatim + Photon + Gemini AI chuẩn hóa địa chỉ/địa danh)
+                    try {
+                        var srvRes = await fetch('/Booking/CalculateTravelDistance?address=' + encodeURIComponent(rawVal));
+                        var srvData = await srvRes.json();
+                        if (reqId !== autoFillRequestId) return;
+                        if (srvData && srvData.success && typeof srvData.destLat === 'number' && typeof srvData.destLon === 'number') {
+                            var srvGeo = {
+                                lat: srvData.destLat,
+                                lon: srvData.destLon,
+                                attributes: {
+                                    Region: srvData.resolvedProvince || '',
+                                    Subregion: srvData.resolvedDistrict || '',
+                                    Nbrhd: srvData.resolvedWard || ''
+                                }
+                            };
+                            var srvNom = {
+                                address: {
+                                    state: srvData.resolvedProvince || '',
+                                    city_district: srvData.resolvedDistrict || '',
+                                    suburb: srvData.resolvedWard || ''
+                                }
+                            };
+                            var srvApplied = await applyResolvedLocationToComboboxes(parsed, srvGeo, srvNom);
+                            if (reqId !== autoFillRequestId) return;
+                            var tinhElS = document.getElementById('tinhThanh');
+                            var quanElS = document.getElementById('quanHuyen');
+                            var phuongElS = document.getElementById('phuongXa');
+                            lastAutoGeocode = {
+                                rawText: rawVal,
+                                lat: srvData.destLat,
+                                lon: srvData.destLon,
+                                provinceCode: tinhElS.value,
+                                districtCode: quanElS.value,
+                                wardValue: phuongElS.value,
+                                tinhName: srvApplied.province ? srvApplied.province.name : '',
+                                quanName: srvApplied.district ? srvApplied.district.name : '',
+                                wardName: srvApplied.wardName || ''
+                            };
+                            var filledPartsS = [srvApplied.wardName, srvApplied.district ? srvApplied.district.name : '', srvApplied.province ? srvApplied.province.name : ''].filter(Boolean);
+                            if (filledPartsS.length > 0) {
+                                showAutoHint(`<i class="bi bi-check-circle-fill me-1"></i>Đã tự động điền: <strong>${filledPartsS.join(', ')}</strong> — Nhấn nút <i class="bi bi-check-lg"></i> để xác nhận &amp; đo khoảng cách.`, false);
+                            } else {
+                                hideAutoHint();
+                            }
+                            upSummary();
+                            return;
+                        }
+                    } catch (_) { }
+
                     // Ít nhất vẫn tự động chọn Tỉnh/Thành phố người dùng đã nhập
                     var tinhEl = document.getElementById('tinhThanh');
                     tinhEl.value = String(parsed.detectedProvince.code);
@@ -2522,7 +2593,7 @@
             setTimeout(() => { map.invalidateSize(); }, 300);
         }
 
-        async function calculateOsrmRoute(destLat, destLon) {
+        async function calculateOsrmRoute(destLat, destLon, addressHint) {
             var btn = document.getElementById('btnConfirmAddress');
             var resDiv = document.getElementById('distanceResult');
             resetTravelFeeConfirmation();
@@ -2533,18 +2604,59 @@
             btn.disabled = true;
             
             try {
-                var osrmUrl = `https://router.project-osrm.org/route/v1/driving/${STUDIO_COORDS.lon},${STUDIO_COORDS.lat};${destLon},${destLat}?overview=false`;
-                
-                var routeRes = await fetch(osrmUrl);
+                var qs = new URLSearchParams();
+                if (typeof destLat === 'number' && !isNaN(destLat)) qs.set('lat', String(destLat));
+                if (typeof destLon === 'number' && !isNaN(destLon)) qs.set('lon', String(destLon));
+                if (addressHint) qs.set('address', addressHint);
+
+                var routeRes = await fetch('/Booking/CalculateTravelDistance?' + qs.toString());
                 var routeData = await routeRes.json();
                 
                 btn.innerHTML = '<i class="bi bi-check-lg fs-5"></i>';
                 btn.disabled = false;
                 resDiv.style.display = 'block';
 
-                if (routeData && routeData.routes && routeData.routes.length > 0) {
-                    var distanceMeters = routeData.routes[0].distance;
-                    var distanceKm = Math.round(distanceMeters / 1000);
+                if (routeData && routeData.success) {
+                    var distanceKm = routeData.distanceKm;
+                    var sourceLabel = routeData.usedGeminiAi ? 'Ô tô • AI chuẩn hóa' : 'Ô tô';
+                    var durationBadge = routeData.durationText ? ` (~${routeData.durationText})` : '';
+                    if ((!destLat || !destLon) && typeof routeData.destLat === 'number' && typeof routeData.destLon === 'number') {
+                        initOrUpdateMap(routeData.destLat, routeData.destLon);
+                    }
+
+                    // Nếu server (Gemini AI / Nominatim) đã định vị được Tỉnh/Quận/Phường mà combobox còn thiếu -> tự điền đủ 3 combobox!
+                    var tinhElR = document.getElementById('tinhThanh');
+                    var quanElR = document.getElementById('quanHuyen');
+                    var phuongElR = document.getElementById('phuongXa');
+                    var soNhaElR = document.getElementById('soNha');
+                    if (routeData.resolvedProvince && (!tinhElR.value || !quanElR.value || !phuongElR.value)) {
+                        var rawForParse = (soNhaElR ? soNhaElR.value.trim() : '') || addressHint || '';
+                        var parsedR = parseAddressFromInput(rawForParse);
+                        var geoR = {
+                            lat: routeData.destLat,
+                            lon: routeData.destLon,
+                            attributes: {
+                                Region: routeData.resolvedProvince || '',
+                                Subregion: routeData.resolvedDistrict || '',
+                                Nbrhd: routeData.resolvedWard || ''
+                            }
+                        };
+                        var nomR = {
+                            address: {
+                                state: routeData.resolvedProvince || '',
+                                city_district: routeData.resolvedDistrict || '',
+                                suburb: routeData.resolvedWard || ''
+                            }
+                        };
+                        var appliedR = await applyResolvedLocationToComboboxes(parsedR, geoR, nomR);
+                        if (soNhaElR && rawForParse) {
+                            var fTinh = tinhElR.value ? tinhElR.options[tinhElR.selectedIndex].dataset.name : (appliedR.province ? appliedR.province.name : '');
+                            var fQuan = quanElR.value ? quanElR.options[quanElR.selectedIndex].dataset.name : (appliedR.district ? appliedR.district.name : '');
+                            var fPhuong = phuongElR.value ? phuongElR.options[phuongElR.selectedIndex].dataset.name : (appliedR.wardName || '');
+                            var cleanedR = cleanStreetFromAddress(rawForParse, fTinh, fQuan, fPhuong);
+                            if (cleanedR) soNhaElR.value = cleanedR;
+                        }
+                    }
                     
                     travelDistance = distanceKm;
                     var quote = evaluateTravelFeeV5(distanceKm);
@@ -2554,7 +2666,7 @@
                         travelFeeLocked = true;
                         travelNote = `Chưa chốt phí phụ thu di chuyển (${distanceKm} km > 200 km)`;
                         resDiv.innerHTML =
-                            `<div class="text-danger fw-bold mb-1"><i class="bi bi-lock-fill me-1"></i>Khoảng cách (Ô tô): ${distanceKm} km (vượt quá 200 km) — Đã khóa tự động tính phí di chuyển</div>` +
+                            `<div class="text-danger fw-bold mb-1"><i class="bi bi-lock-fill me-1"></i>Khoảng cách (${sourceLabel}): ${distanceKm} km${durationBadge} (vượt quá 200 km) — Đã khóa tự động tính phí di chuyển</div>` +
                             `<div class="text-dark small mb-2">Vui lòng liên hệ Admin để chốt phí phụ thu di chuyển. <strong>Bạn vẫn có thể tiếp tục đặt lịch giữ chỗ trước</strong> (đơn sẽ gắn ghi chú <em>"Chưa chốt phí phụ thu di chuyển"</em>).</div>` +
                             `<div class="d-flex flex-wrap gap-2">` +
                             `<button type="button" class="btn btn-sm btn-danger" onclick="openAdminChatFromBooking()"><i class="bi bi-chat-dots-fill me-1"></i>Liên hệ Admin chốt phí</button>` +
@@ -2564,19 +2676,19 @@
                         travelFee = 0;
                         travelFeeLocked = false;
                         travelNote = `Phí di chuyển: Miễn phí (${distanceKm} km)`;
-                        resDiv.innerHTML = `<span class="text-success fw-bold"><i class="bi bi-check-circle-fill"></i> Khoảng cách (Ô tô): ${distanceKm} km — Miễn phí di chuyển</span>`;
+                        resDiv.innerHTML = `<span class="text-success fw-bold"><i class="bi bi-check-circle-fill"></i> Khoảng cách (${sourceLabel}): ${distanceKm} km${durationBadge} — Miễn phí di chuyển</span>`;
                     } else {
                         travelFee = quote.fee;
                         travelFeeLocked = false;
                         travelNote = `Phí di chuyển: ${travelFee.toLocaleString()}đ (${distanceKm} km)`;
-                        resDiv.innerHTML = `<span class="text-warning text-dark fw-bold"><i class="bi bi-info-circle-fill"></i> Khoảng cách (Ô tô): ${distanceKm} km — Phí di chuyển: ${quote.label}</span>`;
+                        resDiv.innerHTML = `<span class="text-warning text-dark fw-bold"><i class="bi bi-info-circle-fill"></i> Khoảng cách (${sourceLabel}): ${distanceKm} km${durationBadge} — Phí di chuyển: ${quote.label}</span>`;
                     }
                     
                     isDistanceCalculated = true;
                     document.getElementById('sumDistance').textContent = distanceKm + " km";
                     upSummary();
                 } else {
-                    throw new Error("Không thể tìm kiếm tuyến đường dành cho Ô tô từ bản đồ OSRM.");
+                    throw new Error((routeData && routeData.message) || "Không thể tìm kiếm tuyến đường dành cho Ô tô.");
                 }
             } catch (err) {
                 console.error("Lỗi khi tính khoảng cách: ", err);
@@ -2652,11 +2764,11 @@
                         var preferredProv = parsed.detectedProvince;
 
                         if (parsed.detectedProvince) {
-                            queries.push(`${soNha}, Việt Nam`);
                             var streetOnly = cleanStreetFromAddress(soNha, parsed.detectedProvince.name, '', '');
                             if (streetOnly && streetOnly !== soNha) {
                                 queries.push(`${streetOnly}, ${parsed.detectedProvince.name}, Việt Nam`);
                             }
+                            queries.push(`${soNha}, Việt Nam`);
                         } else if (tinh.value) {
                             var selTinhName = tinh.options[tinh.selectedIndex].dataset.name;
                             var selQuanName = quan.value ? quan.options[quan.selectedIndex].dataset.name : '';
@@ -2670,20 +2782,18 @@
                         }
 
                         dest = await geocodeWithArcGis(queries, preferredProv);
-                        if (!dest) {
-                            throw new Error("Không tìm thấy địa chỉ này. Bạn hãy thử nhập kèm tên Tỉnh/Thành phố (ví dụ: 100 Trần Phú, Hà Tĩnh) hoặc chọn khu vực ở trên!");
-                        }
+                        if (dest) {
+                            var nom = await reverseGeocodeNominatim(dest.lat, dest.lon);
+                            var applied = await applyResolvedLocationToComboboxes(parsed, dest, nom);
 
-                        var nom = await reverseGeocodeNominatim(dest.lat, dest.lon);
-                        var applied = await applyResolvedLocationToComboboxes(parsed, dest, nom);
-
-                        // Rút gọn ô Địa chỉ chi tiết chỉ giữ lại số nhà + tên đường sau khi đã điền đủ lên combobox
-                        var finalTinhName = tinh.value ? tinh.options[tinh.selectedIndex].dataset.name : (applied.province ? applied.province.name : '');
-                        var finalQuanName = quan.value ? quan.options[quan.selectedIndex].dataset.name : (applied.district ? applied.district.name : '');
-                        var finalPhuongName = phuong.value ? phuong.options[phuong.selectedIndex].dataset.name : (applied.wardName || '');
-                        var cleanedStreet = cleanStreetFromAddress(soNha, finalTinhName, finalQuanName, finalPhuongName);
-                        if (cleanedStreet) {
-                            soNhaInput.value = cleanedStreet;
+                            // Rút gọn ô Địa chỉ chi tiết chỉ giữ lại số nhà + tên đường sau khi đã điền đủ lên combobox
+                            var finalTinhName = tinh.value ? tinh.options[tinh.selectedIndex].dataset.name : (applied.province ? applied.province.name : '');
+                            var finalQuanName = quan.value ? quan.options[quan.selectedIndex].dataset.name : (applied.district ? applied.district.name : '');
+                            var finalPhuongName = phuong.value ? phuong.options[phuong.selectedIndex].dataset.name : (applied.wardName || '');
+                            var cleanedStreet = cleanStreetFromAddress(soNha, finalTinhName, finalQuanName, finalPhuongName);
+                            if (cleanedStreet) {
+                                soNhaInput.value = cleanedStreet;
+                            }
                         }
                         hideAutoHint();
                     } else {
@@ -2697,16 +2807,28 @@
                             soNha = cleanedInput;
                         }
                         var selectedProvObj = allProvinces.find(p => String(p.code) === String(tinh.value)) || null;
-                        dest = await geocodeExactAddress(soNha, phuongName, quanName, tinhName, selectedProvObj);
+                        try {
+                            dest = await geocodeExactAddress(soNha, phuongName, quanName, tinhName, selectedProvObj);
+                        } catch (_) {
+                            dest = null; // Sẽ nhờ server (Nominatim + Photon + Gemini AI) định vị địa chỉ/địa danh
+                        }
                         hideAutoHint();
                     }
                 }
                 
-                // 2. Hiển thị bản đồ để kéo thả ghim
-                initOrUpdateMap(dest.lat, dest.lon);
+                // 2. Hiển thị bản đồ để kéo thả ghim (nếu đã có tọa độ)
+                if (dest && typeof dest.lat === 'number' && typeof dest.lon === 'number') {
+                    initOrUpdateMap(dest.lat, dest.lon);
+                }
                 
-                // 3. Tính khoảng cách thực tế (Driving Distance) dựa trên tọa độ của Ghim
-                await calculateOsrmRoute(dest.lat, dest.lon);
+                // 3. Tính khoảng cách thực tế (OSM đa máy chủ + Gemini AI chuẩn hóa địa danh)
+                var fullAddrForMaps = [
+                    soNhaInput.value.trim(),
+                    phuong.value ? phuong.options[phuong.selectedIndex].dataset.name : '',
+                    quan.value ? quan.options[quan.selectedIndex].dataset.name : '',
+                    tinh.value ? tinh.options[tinh.selectedIndex].dataset.name : ''
+                ].filter(Boolean).join(', ');
+                await calculateOsrmRoute(dest ? dest.lat : null, dest ? dest.lon : null, fullAddrForMaps);
 
             } catch (err) {
                 console.error("Lỗi khi định vị: ", err);

@@ -64,6 +64,32 @@ namespace HamaStudio.Controllers.Api
             public string Comment { get; set; }
         }
 
+        /// <summary>Tính khoảng cách lái xe ô tô (Định tuyến đường bộ đa máy chủ OSM + Gemini AI chuẩn hóa địa chỉ) và báo giá phí di chuyển pol_travel_200km_v5.</summary>
+        [HttpGet("travel-distance")]
+        [AllowAnonymous]
+        public async System.Threading.Tasks.Task<IActionResult> CalculateTravelDistance([FromQuery] double? lat, [FromQuery] double? lon, [FromQuery] string address = null)
+        {
+            var result = await GoogleMapsDistanceService.CalculateAsync(lat, lon, address);
+            if (!result.Success)
+                return Ok(new { success = false, message = result.ErrorMessage, provider = result.Provider, destLat = result.DestLat, destLon = result.DestLon });
+
+            return Ok(new
+            {
+                success = true,
+                distanceKm = result.DistanceKm,
+                distanceMeters = result.DistanceMeters,
+                distanceText = result.DistanceText,
+                durationText = result.DurationText,
+                destLat = result.DestLat,
+                destLon = result.DestLon,
+                resolvedAddress = result.ResolvedAddress,
+                provider = result.Provider,
+                usedGeminiAi = result.UsedGeminiAi,
+                warning = result.Warning,
+                quote = result.Quote
+            });
+        }
+
         /// <summary>Kiểm tra các khung giờ còn trống / đã kín của một gói chụp theo ngày.</summary>
         [HttpGet("slots")]
         [AllowAnonymous]

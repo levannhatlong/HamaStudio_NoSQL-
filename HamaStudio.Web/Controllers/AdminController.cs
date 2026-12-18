@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
@@ -702,18 +703,54 @@ namespace HamaStudio.Controllers
         }
 
         [HttpPost]
-        public async Task<JsonResult> SendAdminChatReply(string conversationId, string message)
+        public async Task<JsonResult> UploadChatImage(Microsoft.AspNetCore.Http.IFormFile file)
+        {
+            if (!IsAdmin()) return Json(new { success = false, message = "Không có quyền truy cập." });
+            if (file == null || file.Length == 0)
+                return Json(new { success = false, message = "Vui lòng chọn hoặc dán hình ảnh." });
+            if (file.Length > 10 * 1024 * 1024)
+                return Json(new { success = false, message = "Ảnh vượt quá 10 MB." });
+
+            string ext = Path.GetExtension(file.FileName ?? "").ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(ext))
+            {
+                string ct = (file.ContentType ?? "").ToLowerInvariant();
+                ext = ct.Contains("png") ? ".png" : ct.Contains("webp") ? ".webp" : ct.Contains("gif") ? ".gif" : ".jpg";
+            }
+            var allowed = new[] { ".jpg", ".jpeg", ".png", ".gif", ".webp" };
+            if (!allowed.Contains(ext))
+                return Json(new { success = false, message = "Chỉ hỗ trợ ảnh JPG, PNG, GIF, WEBP." });
+
+            string folder = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "Content", "Uploads", "Chat");
+            Directory.CreateDirectory(folder);
+            string fileName = "admin_" + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + "_" + Guid.NewGuid().ToString("N").Substring(0, 8) + ext;
+            string fullPath = Path.Combine(folder, fileName);
+            using (var stream = new FileStream(fullPath, FileMode.Create))
+            {
+                await file.CopyToAsync(stream);
+            }
+
+            return Json(new { success = true, imageUrl = "/Content/Uploads/Chat/" + fileName });
+        }
+
+        [HttpPost]
+        public async Task<JsonResult> SendAdminChatReply(string conversationId, string message, string imageUrl = null)
         {
             if (!IsAdmin()) return Json(new { success = false, message = "Không có quyền truy cập." });
 
             string clean = (message ?? "").Trim();
-            if (string.IsNullOrEmpty(clean))
+            string cleanImg = (imageUrl ?? "").Trim();
+            if (!string.IsNullOrEmpty(cleanImg) && !cleanImg.StartsWith("/Content/Uploads/Chat/", StringComparison.OrdinalIgnoreCase))
             {
-                return Json(new { success = false, message = "Vui lòng nhập nội dung tin nhắn." });
+                cleanImg = "";
+            }
+            if (string.IsNullOrEmpty(clean) && string.IsNullOrEmpty(cleanImg))
+            {
+                return Json(new { success = false, message = "Vui lòng nhập nội dung tin nhắn hoặc chọn ảnh." });
             }
 
             string adminName = (Session["FullName"] as string) ?? "Admin Hama Studio";
-            var saved = ChatSessionStore.SendAdminReply(conversationId, adminName, clean);
+            var saved = ChatSessionStore.SendAdminReply(conversationId, adminName, clean, cleanImg);
             if (saved == null)
             {
                 return Json(new { success = false, message = "Không tìm thấy cuộc trò chuyện." });
@@ -722,7 +759,7 @@ namespace HamaStudio.Controllers
             bool facebookSent = false;
             string facebookError = "";
             var conv = ChatSessionStore.GetById(conversationId);
-            if (conv != null && string.Equals(conv.Channel, "facebook", StringComparison.OrdinalIgnoreCase))
+            if (conv != null && string.Equals(conv.Channel, "facebook", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(clean))
             {
                 var sendRes = await MetaFacebookService.SendMessengerTextAsync(_db, conv.ChannelAccountId, conv.ExternalUserId, clean);
                 facebookSent = sendRes.Success;
@@ -744,6 +781,7 @@ namespace HamaStudio.Controllers
                     saved.Sender,
                     saved.SenderName,
                     saved.Text,
+                    saved.ImageUrl,
                     saved.Timestamp
                 }
             });

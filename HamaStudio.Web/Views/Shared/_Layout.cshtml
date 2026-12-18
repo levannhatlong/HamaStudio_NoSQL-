@@ -468,15 +468,43 @@
             <div id="hamaChatSuggList" class="hama-chat-sugg-list"></div>
         </div>
 
+        <div id="hamaChatImgPreviewBar" class="hama-chat-img-preview" hidden>
+            <img id="hamaChatImgPreviewThumb" src="" alt="Ảnh đính kèm" />
+            <div class="hama-chat-img-preview-meta">
+                <span id="hamaChatImgPreviewName">Ảnh đính kèm</span>
+                <small>Nhấn Gửi để gửi ảnh</small>
+            </div>
+            <button type="button" id="hamaChatImgRemoveBtn" class="hama-chat-img-remove" title="Xóa ảnh đính kèm" aria-label="Xóa ảnh đính kèm">
+                <i class="bi bi-x-lg" aria-hidden="true"></i>
+            </button>
+        </div>
+
         <form id="hamaChatForm" class="hama-chat-footer" autocomplete="off">
             <button type="button" id="hamaChatToggleSugg" class="hama-chat-toggle-sugg active" title="Ẩn / Hiện gợi ý câu hỏi" aria-label="Ẩn hoặc hiện gợi ý câu hỏi" aria-expanded="true" aria-controls="hamaChatSuggestions">
                 <i class="bi bi-lightbulb-fill" aria-hidden="true"></i>
             </button>
-            <input type="text" id="hamaChatInput" class="hama-chat-input" placeholder="Nhập câu hỏi về gói chụp, giá, lịch..." maxlength="1000" aria-label="Nhập câu hỏi cho trợ lý AI" />
+            <input type="file" id="hamaChatFileInput" accept="image/jpeg,image/png,image/gif,image/webp" hidden />
+            <button type="button" id="hamaChatUploadBtn" class="hama-chat-toggle-sugg" title="Tải ảnh lên hoặc dán ảnh (Ctrl+V)" aria-label="Tải ảnh từ máy">
+                <i class="bi bi-image" aria-hidden="true"></i>
+            </button>
+            <input type="text" id="hamaChatInput" class="hama-chat-input" placeholder="Nhập câu hỏi hoặc dán ảnh (Ctrl+V)..." maxlength="1000" aria-label="Nhập câu hỏi cho trợ lý AI" />
             <button type="submit" id="hamaChatSendBtn" class="hama-chat-send" title="Gửi câu hỏi" aria-label="Gửi câu hỏi">
                 <i class="bi bi-send-fill" aria-hidden="true"></i>
             </button>
         </form>
+        <style>
+            .hama-chat-img-preview { display:flex; align-items:center; gap:10px; padding:8px 12px; border-top:1px solid rgba(197,168,128,0.28); background:rgba(197,168,128,0.08); }
+            .hama-chat-img-preview[hidden] { display:none !important; }
+            .hama-chat-img-preview img { width:44px; height:44px; object-fit:cover; border-radius:8px; border:1px solid rgba(197,168,128,0.45); flex-shrink:0; }
+            .hama-chat-img-preview-meta { flex:1; min-width:0; display:flex; flex-direction:column; line-height:1.25; }
+            .hama-chat-img-preview-meta span { font-size:12px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+            .hama-chat-img-preview-meta small { font-size:11px; opacity:.7; }
+            .hama-chat-img-remove { border:none; background:rgba(0,0,0,0.08); color:inherit; width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0; }
+            .hama-chat-img-remove:hover { background:rgba(220,53,69,0.18); color:#dc3545; }
+            .hama-chat-msg-img-link { display:block; margin-bottom:4px; }
+            .hama-chat-msg-img-link:last-child { margin-bottom:0; }
+            .hama-chat-msg-img { display:block; max-width:210px; max-height:220px; width:auto; height:auto; border-radius:10px; object-fit:cover; cursor:zoom-in; border:1px solid rgba(197,168,128,0.35); }
+        </style>
 
         <!-- Popup xác nhận xóa lịch sử trò chuyện phía khách hàng -->
         <div id="hamaChatConfirmOverlay" class="hama-chat-confirm-overlay" role="alertdialog" aria-modal="true" aria-labelledby="hamaChatConfirmTitle" aria-describedby="hamaChatConfirmDesc" hidden>
