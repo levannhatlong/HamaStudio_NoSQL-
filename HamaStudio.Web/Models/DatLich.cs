@@ -57,6 +57,11 @@ namespace HamaStudio.Models
         [StringLength(500)]
         public string LinkAnhBanGiao { get; set; }
 
+        // Phí phụ thu di chuyển (> 200 km hoặc lỗi API định vị cần chốt trực tiếp với Studio)
+        public bool ChuaChotPhiDiChuyen { get; set; } = false;
+
+        public int? KhoangCachKm { get; set; }
+
         // Thông tin dành cho khách hàng ngoài hệ thống (Admin nhập lịch thủ công)
         public bool LaKhachNgoai { get; set; } = false;
 

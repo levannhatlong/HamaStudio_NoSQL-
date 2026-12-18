@@ -755,6 +755,92 @@ namespace HamaStudio.Helpers
                     draft.DiaDiem = a.Address.Trim();
                     draft.IsActive = true;
                 }
+            }
+
+            if (partiallyBooked.Any())
+            {
+                sb.AppendLine("- **Gói đã có khách đặt một phần (vẫn còn chỗ):**");
+                foreach (var line in partiallyBooked) sb.AppendLine("  " + line);
+            }
+
+            if (fullyBooked.Any())
+            {
+                sb.AppendLine("- **Gói đã kín lịch trong ngày:**");
+                foreach (var line in fullyBooked) sb.AppendLine("  " + line);
+            }
+
+            return sb.ToString().Trim();
+        }
+
+        private static string BuildSystemInstruction(MongoDBContext db, StudioSnapshot snap, DateTime? queriedDate, ChatBookingDraft draft, string uiLang)
+        {
+            var contact = GetPublicContactInfo();
+            var sb = new StringBuilder();
+
+            sb.AppendLine("Bạn là Trợ lý AI chính thức của Hama Studio (studio chụp ảnh nghệ thuật tại Đà Nẵng).");
+            sb.AppendLine("NHIỆM VỤ:");
+            sb.AppendLine("1. Phân tích ngôn ngữ tự nhiên của khách hàng và CHỈ trả lời dựa trên DỮ LIỆU DATABASE HAMA STUDIO bên dưới.");
+            sb.AppendLine("2. Trả lời thân thiện, ngắn gọn, ĐÚNG TRỌNG TÂM câu hỏi khách vừa nêu, đúng ngôn ngữ khách dùng (ưu tiên: " + (string.IsNullOrEmpty(uiLang) ? "vi" : uiLang) + ").");
+            sb.AppendLine("   - PHÂN BIỆT RÕ CÂU HỎI TRA CỨU (hỏi lịch trống ngày mai/ngày cụ thể, hỏi bảng giá, so sánh gói, hỏi dịch vụ bổ sung...) VỚI YÊU CẦU ĐẶT LỊCH: Nếu khách chỉ đang HỎI (ví dụ: 'ngày mai còn trống những gói nào?', 'gói nào rẻ nhất?'), hãy trả lời TRỰC TIẾP câu hỏi dựa trên dữ liệu bên dưới — TUYỆT ĐỐI KHÔNG tự ý tạo bản nháp đặt lịch hay coi nội dung câu hỏi là địa chỉ.");
+            sb.AppendLine("3. HỖ TRỢ ĐẶT LỊCH NHANH: Chỉ khi khách thể hiện ý định ĐẶT LỊCH (hoặc gửi đủ cụm tên gói + ngày + giờ + địa chỉ), bạn mới ánh xạ sang đúng MaDichVu, ngày (yyyy-MM-dd từ hôm nay " + DateTime.Today.ToString("yyyy-MM-dd") + " trở đi), giờ (5 khung giờ chính thức: 08:00, 10:00, 14:00, 16:00, 19:00), và địa chỉ (hoặc 'Chụp tại Hama Studio (123 Võ Nguyên Giáp, Ngũ Hành Sơn, Đà Nẵng)' nếu khách chọn chụp tại studio).");
+            sb.AppendLine("   - Nếu khách muốn đặt lịch nhưng còn thiếu thông tin nào (gói chụp / ngày / giờ / địa chỉ), hãy hỏi ngắn gọn những mục còn thiếu và gợi ý các gói phù hợp.");
+            sb.AppendLine("   - Khi đã xác định ĐỦ cả 4 thông tin (serviceId, date định dạng yyyy-MM-dd từ hôm nay " + DateTime.Today.ToString("yyyy-MM-dd") + " trở đi, slot thuộc 08:00/10:00/14:00/16:00/19:00, address), hãy trả lời ngắn gọn rằng bạn đã lên lịch dự kiến và BẮT BUỘC gắn ở dòng cuối cùng đúng định dạng:");
+            sb.AppendLine("     [[BOOKING_DRAFT:{\"serviceId\":1,\"date\":\"2026-12-25\",\"slot\":\"14:00\",\"address\":\"123 Võ Nguyên Giáp, Đà Nẵng\"}]]");
+            sb.AppendLine("   - Hệ thống server sẽ tự động kiểm tra lịch trống thực tế trong MongoDB và hiển thị thẻ Xác nhận lịch / Chỉnh sửa lịch cho khách.");
+            sb.AppendLine($"4. QUY TẮC NGOÀI PHẠM VI DATABASE: Nếu câu hỏi KHÔNG có trong dữ liệu bên dưới (thương lượng giảm giá riêng, khiếu nại, concept thiết kế riêng chưa có trong bảng giá, hợp tác, câu hỏi ngoài Hama Studio...), KHÔNG bịa đặt; mời khách liên hệ Admin và thêm đúng `{ContactMarker}` ở dòng cuối cùng.");
+            sb.AppendLine();
+
+            if (draft != null && draft.IsActive)
+            {
+                sb.AppendLine("=== THÔNG TIN LỊCH KHÁCH ĐANG ĐIỀN DỞ TRONG PHIÊN NÀY ===");
+                sb.AppendLine($"- MaDichVu: {(draft.MaDichVu.HasValue ? draft.MaDichVu.Value.ToString() : "chưa có")}");
+                sb.AppendLine($"- NgayChup: {(string.IsNullOrEmpty(draft.NgayChup) ? "chưa có" : draft.NgayChup)}");
+                sb.AppendLine($"- KhungGio: {(string.IsNullOrEmpty(draft.KhungGio) ? "chưa có" : draft.KhungGio)}");
+                sb.AppendLine($"- DiaDiem: {(string.IsNullOrEmpty(draft.DiaDiem) ? "chưa có" : draft.DiaDiem)}");
+                sb.AppendLine();
+            }
+
+            sb.AppendLine("=== THÔNG TIN CÔNG KHAI HAMA STUDIO ===");
+            sb.AppendLine($"- Ngày hiện tại: {DateTime.Today:dd/MM/yyyy} ({DateTime.Today:yyyy-MM-dd})");
+            sb.AppendLine($"- Tên studio: {contact.StudioName} (thành lập năm 2019)");
+            sb.AppendLine($"- Địa chỉ: {contact.Address}");
+            sb.AppendLine($"- Hotline / Điện thoại: {contact.Phone}");
+            sb.AppendLine($"- Email công khai: {contact.Email}");
+            sb.AppendLine($"- Giờ mở cửa: {contact.Hours}");
+            sb.AppendLine($"- Khung giờ nhận chụp chính thức: {string.Join(", ", OfficialSlots)}");
+            sb.AppendLine("- Quy trình thanh toán: Đặt cọc 30% hoặc thanh toán 100% qua VietQR / ATM nội địa; 70% còn lại thanh toán sau buổi chụp.");
+            sb.AppendLine("- Chính sách phí phụ thu di chuyển (pol_travel_200km_v5, tính từ Hama Studio Đà Nẵng):");
+            sb.AppendLine("  • 0 – 10 km (hoặc chụp tại studio): Miễn phí (0 đ).");
+            sb.AppendLine("  • 10 – 30 km: 6.000 đ/km (tối đa 120.000 đ).");
+            sb.AppendLine("  • 30 – 60 km: Trọn gói 500.000 đ.");
+            sb.AppendLine("  • 60 – 120 km: Trọn gói 900.000 đ.");
+            sb.AppendLine("  • 120 – 200 km: Trọn gói 1.600.000 đ.");
+            sb.AppendLine("  • Trên 200 km (hoặc không đo được khoảng cách): Khóa tự động tính phí di chuyển, khách vẫn có thể đặt lịch trước và cần liên hệ trực tiếp Admin để chốt phí phụ thu di chuyển (đơn sẽ gắn cảnh báo 'Liên hệ Studio ngay' và ghi chú 'Chưa chốt phí phụ thu di chuyển').");
+            sb.AppendLine();
+
+            sb.AppendLine("=== DANH MỤC DỊCH VỤ (MongoDB: DanhMucDichVu) ===");
+            foreach (var c in snap.Categories)
+                sb.AppendLine($"- [ID {c.MaDanhMuc}] {c.TenDanhMuc}");
+            sb.AppendLine();
+
+            sb.AppendLine("=== DANH SÁCH GÓI DỊCH VỤ (MongoDB: DichVu + DacQuyen + DichVuBoSung + DanhGia) ===");
+            foreach (var s in snap.Services)
+            {
+                string catName = s.DanhMucDichVu != null ? s.DanhMucDichVu.TenDanhMuc : "Chưa phân loại";
+                sb.AppendLine($"* serviceId={s.MaDichVu}: {s.TenDichVu} | Danh mục: {catName} | Giá: {s.GiaTien.ToString("N0", ViCulture)} đ | Giới hạn ekip/khung giờ: {s.GioiHanTho}");
+                if (!string.IsNullOrWhiteSpace(s.MoTa))
+                    sb.AppendLine($"  Mô tả: {s.MoTa}");
+                if (s.DacQuyens != null && s.DacQuyens.Any())
+                    sb.AppendLine("  Đặc quyền: " + string.Join("; ", s.DacQuyens.Select(p => $"{p.TieuDe}: {p.NoiDung}")));
+                if (s.DichVuBoSungs != null && s.DichVuBoSungs.Any())
+                    sb.AppendLine("  Dịch vụ bổ sung: " + string.Join("; ", s.DichVuBoSungs.Select(a => $"{a.TenDVBS} (+{a.GiaTien.ToString("N0", ViCulture)} đ)")));
+                if (snap.ReviewCountByService.TryGetValue(s.MaDichVu, out int revCnt) && revCnt > 0)
+                    sb.AppendLine($"  Đánh giá: {snap.AvgRatingByService[s.MaDichVu]:F1}/5 sao ({revCnt} lượt)");
+            }
+            sb.AppendLine();
+
+            if (snap.Reviews.Any())
+                sb.AppendLine($"=== ĐÁNH GIÁ STUDIO: {snap.OverallAvgRating:F1}/5 sao ({snap.Reviews.Count} lượt) ===");
 
                 string candidateName = !string.IsNullOrWhiteSpace(a.CustomerName) ? a.CustomerName.Trim() : msgName;
                 if (!string.IsNullOrWhiteSpace(candidateName))

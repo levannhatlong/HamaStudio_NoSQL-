@@ -34,7 +34,11 @@ namespace HamaStudio.Controllers.Api
             public string GhiChu { get; set; }
             /// <summary>Danh sách mã dịch vụ bổ sung (tùy chọn).</summary>
             public List<int> AddonIds { get; set; }
-            /// <summary>Phí di chuyển (VNĐ, 0 nếu chụp tại studio hoặc &lt;= 10km).</summary>
+            /// <summary>Khoảng cách di chuyển (km) tính từ Hama Studio Đà Nẵng (tùy chọn).</summary>
+            public int? KhoangCachKm { get; set; }
+            /// <summary>Đánh dấu chưa chốt phí phụ thu di chuyển (tự động bật nếu KhoangCachKm &gt; 200).</summary>
+            public bool ChuaChotPhiDiChuyen { get; set; } = false;
+            /// <summary>Phí di chuyển (VNĐ; tự tính theo pol_travel_200km_v5 nếu truyền KhoangCachKm).</summary>
             public decimal PhiDiChuyen { get; set; } = 0;
             /// <summary>Khoảng cách một chiều đã đo (km); bắt buộc với địa điểm ngoài studio.</summary>
             public int? QuangDuongKm { get; set; }
@@ -119,6 +123,10 @@ namespace HamaStudio.Controllers.Api
                     TongTien = total,
                     SoTienDaThanhToan = paid > 0 ? paid : (b.SoTienDaCoc ?? 0),
                     ConLai = Math.Max(0, total - (paid > 0 ? paid : (b.SoTienDaCoc ?? 0))),
+                    ChuaChotPhiDiChuyen = b.ChuaChotPhiDiChuyen || (!string.IsNullOrEmpty(b.GhiChu) && b.GhiChu.IndexOf(TravelFeePolicy.UnconfirmedNoteText, StringComparison.OrdinalIgnoreCase) >= 0),
+                    b.KhoangCachKm,
+                    CanhBao = (b.ChuaChotPhiDiChuyen || (!string.IsNullOrEmpty(b.GhiChu) && b.GhiChu.IndexOf(TravelFeePolicy.UnconfirmedNoteText, StringComparison.OrdinalIgnoreCase) >= 0)) ? TravelFeePolicy.ContactStudioWarningText : null,
+                    GhiChuPhiDiChuyen = (b.ChuaChotPhiDiChuyen || (!string.IsNullOrEmpty(b.GhiChu) && b.GhiChu.IndexOf(TravelFeePolicy.UnconfirmedNoteText, StringComparison.OrdinalIgnoreCase) >= 0)) ? TravelFeePolicy.UnconfirmedNoteText : null,
                     b.LinkAnhBanGiao,
                     b.NgayHeThongGhiNhan,
                     DaDanhGia = reviews.Any(r => r.MaDatLich == b.MaDatLich)
@@ -176,11 +184,26 @@ namespace HamaStudio.Controllers.Api
                 ? _db.DichVuBoSungs.Find(a => a.MaDichVu == req.MaDichVu && req.AddonIds.Contains(a.MaDVBS)).ToList()
                 : new List<DichVuBoSung>();
 
-            decimal travelFee = req.ChupTaiStudio || requiresSeparateAgreement
-                ? 0m
-                : (req.PhiDiChuyen > 0 ? Math.Round(req.PhiDiChuyen) : 0m);
-            if (!TravelFeeConfirmation.IsAcknowledged(travelFee, req.DaXacNhanPhiDiChuyen, req.PhiDiChuyenDaXacNhan))
-                return BadRequest(new { success = false, message = "Vui lòng xác nhận khoản phí di chuyển trước khi đặt lịch." });
+            decimal travelFee;
+            bool isTravelFeePending = req.ChuaChotPhiDiChuyen;
+            if (req.KhoangCachKm.HasValue)
+            {
+                var quote = TravelFeePolicy.Calculate(req.KhoangCachKm.Value);
+                travelFee = quote.Fee;
+                if (quote.IsLockedOutOfRange) isTravelFeePending = true;
+            }
+            else
+            {
+                travelFee = isTravelFeePending ? 0m : (req.PhiDiChuyen > 0 ? Math.Round(req.PhiDiChuyen) : 0m);
+            }
+
+            string finalNote = (req.GhiChu ?? "").Trim();
+            if (isTravelFeePending && finalNote.IndexOf(TravelFeePolicy.UnconfirmedNoteText, StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                finalNote = string.IsNullOrEmpty(finalNote)
+                    ? "[" + TravelFeePolicy.UnconfirmedNoteText + "]"
+                    : finalNote + "\n[" + TravelFeePolicy.UnconfirmedNoteText + "]";
+            }
 
             decimal tongTien = dv.GiaTien + addons.Sum(a => a.GiaTien) + travelFee;
             bool isFull = string.Equals(req.HinhThucThanhToan, "ThanhToanHet", StringComparison.OrdinalIgnoreCase);
@@ -200,7 +223,7 @@ namespace HamaStudio.Controllers.Api
                 NgayChup = parsedDate,
                 KhungGio = slot,
                 DiaDiem = req.DiaDiem.Trim(),
-                GhiChu = (req.GhiChu ?? "").Trim(),
+                GhiChu = finalNote,
                 TrangThai = "Chờ xác nhận",
                 TongTien = tongTien,
                 PhiDiChuyen = travelFee,
@@ -210,6 +233,8 @@ namespace HamaStudio.Controllers.Api
                 PhiDiChuyenDaXacNhan = travelFee > TravelFeeConfirmation.Threshold ? travelFee : (decimal?)null,
                 NgayXacNhanPhiDiChuyen = travelFee > TravelFeeConfirmation.Threshold ? DateTime.Now : (DateTime?)null,
                 SoTienDaCoc = soTienCoc,
+                ChuaChotPhiDiChuyen = isTravelFeePending,
+                KhoangCachKm = req.KhoangCachKm,
                 NgayHeThongGhiNhan = DateTime.Now
             };
             _db.DatLiches.InsertOne(datLich);
@@ -234,6 +259,10 @@ namespace HamaStudio.Controllers.Api
                 maCode = "LD" + nextBId.ToString("D4"),
                 tongTien,
                 soTienDaCoc = soTienCoc,
+                phiDiChuyen = travelFee,
+                chuaChotPhiDiChuyen = isTravelFeePending,
+                canhBao = isTravelFeePending ? TravelFeePolicy.ContactStudioWarningText : null,
+                ghiChuPhiDiChuyen = isTravelFeePending ? TravelFeePolicy.UnconfirmedNoteText : null,
                 trangThai = datLich.TrangThai
             });
         }

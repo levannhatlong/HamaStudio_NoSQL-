@@ -947,8 +947,15 @@
 
             var km = Math.round(rData.routes[0].distance / 1000);
             state.distanceKm = km;
-            state.requiresSeparateTravelFeeAgreement = km > AUTOMATIC_TRAVEL_PRICING_DISTANCE_LIMIT_KM;
-            var fee = state.requiresSeparateTravelFeeAgreement ? 0 : (km <= 10 ? 0 : (km - 10) * 10000);
+            var fee = 0;
+            var isOverMax = km > 200;
+            if (!isOverMax) {
+                if (km <= 10) fee = 0;
+                else if (km <= 30) fee = Math.min(120000, (km - 10) * 6000);
+                else if (km <= 60) fee = 500000;
+                else if (km <= 120) fee = 900000;
+                else fee = 1600000;
+            }
             state.travelFee = fee;
             state.distanceCalculated = true;
             state.calculatedAddress = getComposedAddress();
@@ -960,15 +967,9 @@
             }
 
             if (distBox) {
-                if (state.requiresSeparateTravelFeeAgreement) {
-                    distBox.style.color = 'var(--red)';
-                    distBox.style.backgroundColor = '#fff5f5';
-                    distBox.style.borderColor = 'var(--red)';
-                    distBox.innerHTML = '<span style="color:var(--red);font-weight:700"><i class="bi bi-exclamation-triangle-fill"></i> Khoảng cách: ' + km + ' km — Cần thỏa thuận phí riêng. Nhập khoản phí đã thống nhất với khách.</span>';
+                if (isOverMax) {
+                    distBox.innerHTML = '<span style="color:var(--red);font-weight:700"><i class="bi bi-lock-fill"></i> Khoảng cách: ' + km + ' km (vượt 200 km) — Khóa tự động tính phí. Admin vui lòng chốt & nhập phí phụ thu thỏa thuận bên dưới (hoặc để 0 nếu chưa chốt).</span>';
                 } else if (fee === 0) {
-                    distBox.style.color = '';
-                    distBox.style.backgroundColor = '';
-                    distBox.style.borderColor = '';
                     distBox.innerHTML = '<span style="color:var(--green);font-weight:700"><i class="bi bi-check-circle-fill"></i> Khoảng cách: ' + km + ' km — Miễn phí di chuyển</span>';
                 } else if (fee > TRAVEL_FEE_CONFIRMATION_THRESHOLD) {
                     distBox.style.color = 'var(--red)';

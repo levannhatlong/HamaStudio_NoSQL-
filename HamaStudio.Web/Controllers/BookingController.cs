@@ -59,7 +59,7 @@ namespace HamaStudio.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public ActionResult Index(int MaDichVu, DateTime NgayChup, string KhungGio, string DiaDiem, string GhiChu, string HinhThucThanhToan, string PhuongThucThanhToan, decimal SoTienThanhToan, decimal TongTienThucTe, string SoDienThoai, decimal PhiDiChuyen = 0, bool DaXacNhanPhiDiChuyen = false, decimal PhiDiChuyenDaXacNhan = 0, int? QuangDuongKm = null, bool DaDoKhoangCach = false, bool ChupTaiStudio = false)
+        public ActionResult Index(int MaDichVu, DateTime NgayChup, string KhungGio, string DiaDiem, string GhiChu, string HinhThucThanhToan, string PhuongThucThanhToan, decimal SoTienThanhToan, decimal TongTienThucTe, string SoDienThoai, bool ChuaChotPhiDiChuyen = false, int? KhoangCachKm = null)
         {
             if (Session["UserId"] == null)
             {
@@ -137,6 +137,15 @@ namespace HamaStudio.Controllers
                     ? Math.Round(TongTienThucTe * 0.3m)
                     : TongTienThucTe;
 
+                bool isTravelFeePending = ChuaChotPhiDiChuyen || (KhoangCachKm.HasValue && KhoangCachKm.Value > TravelFeePolicy.AutoQuoteMaxKm);
+                string finalGhiChu = (GhiChu ?? "").Trim();
+                if (isTravelFeePending && finalGhiChu.IndexOf(TravelFeePolicy.UnconfirmedNoteText, StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    finalGhiChu = string.IsNullOrEmpty(finalGhiChu)
+                        ? "[" + TravelFeePolicy.UnconfirmedNoteText + "]"
+                        : finalGhiChu + "\n[" + TravelFeePolicy.UnconfirmedNoteText + "]";
+                }
+
                 DatLich datLich = new DatLich
                 {
                     MaDatLich = nextMaDatLich,
@@ -145,7 +154,7 @@ namespace HamaStudio.Controllers
                     NgayChup = NgayChup,
                     KhungGio = KhungGio,
                     DiaDiem = DiaDiem,
-                    GhiChu = GhiChu,
+                    GhiChu = finalGhiChu,
                     TrangThai = "Chờ xác nhận",
                     TongTien = TongTienThucTe,
                     PhiDiChuyen = travelFee,
@@ -155,10 +164,17 @@ namespace HamaStudio.Controllers
                     PhiDiChuyenDaXacNhan = travelFee > TravelFeeConfirmation.Threshold ? travelFee : (decimal?)null,
                     NgayXacNhanPhiDiChuyen = travelFee > TravelFeeConfirmation.Threshold ? DateTime.Now : (DateTime?)null,
                     SoTienDaCoc = soTienCocChuan,
+                    ChuaChotPhiDiChuyen = isTravelFeePending,
+                    KhoangCachKm = KhoangCachKm,
                     NgayHeThongGhiNhan = DateTime.Now
                 };
 
                 _db.DatLiches.InsertOne(datLich);
+
+                if (isTravelFeePending)
+                {
+                    TempData["TravelFeeWarning"] = $"Liên hệ Studio ngay — Đơn #LD{datLich.MaDatLich:D4} hiện chưa chốt phí phụ thu di chuyển. Vui lòng nhắn tin cho Admin hoặc gọi Hotline để chốt phí phụ thu cho buổi chụp của bạn.";
+                }
 
                 // Tự tăng MaThanhToan trong MongoDB
                 var lastPayment = _db.ThanhToans.Find(_ => true).SortByDescending(t => t.MaThanhToan).Limit(1).FirstOrDefault();

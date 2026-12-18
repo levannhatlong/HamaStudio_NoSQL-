@@ -181,12 +181,17 @@ namespace HamaStudio.Controllers.Api
                 KhachHang kh = null;
                 if (d.MaKhachHang.HasValue) khDict.TryGetValue(d.MaKhachHang.Value, out kh);
                 bool isExternal = d.LaKhachNgoai || (!d.MaKhachHang.HasValue && !string.IsNullOrWhiteSpace(d.TenKhachNgoai));
+                bool chuaChotPhi = d.ChuaChotPhiDiChuyen ||
+                    (!string.IsNullOrEmpty(d.GhiChu) && d.GhiChu.IndexOf(TravelFeePolicy.UnconfirmedNoteText, StringComparison.OrdinalIgnoreCase) >= 0);
                 return new
                 {
                     d.MaDatLich,
                     KhachHang = kh != null ? kh.HoTen : (!string.IsNullOrWhiteSpace(d.TenKhachNgoai) ? d.TenKhachNgoai : "N/A"),
                     SoDienThoai = kh != null ? kh.SoDienThoai : (d.SoDienThoaiKhachNgoai ?? ""),
                     LaKhachNgoai = isExternal,
+                    ChuaChotPhiDiChuyen = chuaChotPhi,
+                    d.KhoangCachKm,
+                    GhiChuPhiDiChuyen = chuaChotPhi ? TravelFeePolicy.UnconfirmedNoteText : null,
                     d.MaDichVu,
                     DichVu = (d.MaDichVu.HasValue && dvDict.TryGetValue(d.MaDichVu.Value, out var dv)) ? dv.TenDichVu : "N/A",
                     NgayChup = d.NgayChup.ToString("yyyy-MM-dd"),
