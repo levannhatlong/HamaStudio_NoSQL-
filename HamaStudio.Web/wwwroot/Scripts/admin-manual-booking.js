@@ -5,6 +5,7 @@
     var STUDIO_COORDS = { lat: 16.09498, lon: 108.24488 };
     var SLOTS = ['08:00', '10:00', '14:00', '16:00', '19:00'];
     var TRAVEL_FEE_CONFIRMATION_THRESHOLD = 1000000;
+    var AUTOMATIC_TRAVEL_PRICING_DISTANCE_LIMIT_KM = 200;
 
     var PROVINCE_ALIASES = {
         'hcm': 'ho chi minh', 'tphcm': 'ho chi minh', 'tp hcm': 'ho chi minh', 'sai gon': 'ho chi minh', 'saigon': 'ho chi minh', 'sg': 'ho chi minh',
@@ -36,8 +37,7 @@
         distanceRequestId: 0,
         travelFee: 0,
         manualTravelFee: false,
-        confirmedTravelFee: null,
-        confirmedTravelAddress: '',
+        requiresSeparateTravelFeeAgreement: false,
         selectedDate: '',
         selectedSlot: '',
         payMode: 'DatCoc', // 'DatCoc' | 'ThanhToanHet' | 'ChuaThanhToan'
@@ -805,8 +805,7 @@
         state.distanceKm = 0;
         state.travelFee = 0;
         state.manualTravelFee = false;
-        state.confirmedTravelFee = null;
-        state.confirmedTravelAddress = '';
+        state.requiresSeparateTravelFeeAgreement = false;
 
         var feeInput = $('mb-travel-fee');
         if (feeInput) {
@@ -836,8 +835,7 @@
         state.distanceKm = 0;
         state.travelFee = 0;
         state.manualTravelFee = false;
-        state.confirmedTravelFee = null;
-        state.confirmedTravelAddress = '';
+        state.requiresSeparateTravelFeeAgreement = false;
         var feeInput = $('mb-travel-fee');
         if (feeInput) {
             feeInput.value = '0';
@@ -949,7 +947,8 @@
 
             var km = Math.round(rData.routes[0].distance / 1000);
             state.distanceKm = km;
-            var fee = km <= 10 ? 0 : (km - 10) * 10000;
+            state.requiresSeparateTravelFeeAgreement = km > AUTOMATIC_TRAVEL_PRICING_DISTANCE_LIMIT_KM;
+            var fee = state.requiresSeparateTravelFeeAgreement ? 0 : (km <= 10 ? 0 : (km - 10) * 10000);
             state.travelFee = fee;
             state.distanceCalculated = true;
             state.calculatedAddress = getComposedAddress();
@@ -961,7 +960,12 @@
             }
 
             if (distBox) {
-                if (fee === 0) {
+                if (state.requiresSeparateTravelFeeAgreement) {
+                    distBox.style.color = 'var(--red)';
+                    distBox.style.backgroundColor = '#fff5f5';
+                    distBox.style.borderColor = 'var(--red)';
+                    distBox.innerHTML = '<span style="color:var(--red);font-weight:700"><i class="bi bi-exclamation-triangle-fill"></i> Khoảng cách: ' + km + ' km — Cần thỏa thuận phí riêng. Nhập khoản phí đã thống nhất với khách.</span>';
+                } else if (fee === 0) {
                     distBox.style.color = '';
                     distBox.style.backgroundColor = '';
                     distBox.style.borderColor = '';
@@ -1111,11 +1115,14 @@
         if ($('mb-sum-dist-lbl')) $('mb-sum-dist-lbl').textContent = distanceLabel;
         if ($('mb-sum-travel')) {
             var hasTravelFeeResult = state.locationMode === 'studio' || state.distanceCalculated || state.manualTravelFee;
-            $('mb-sum-travel').textContent = t.travel > 0 ? fmtMoney(t.travel) : (hasTravelFeeResult ? 'Miễn phí' : 'Chưa tính');
-            $('mb-sum-travel').style.color = t.travel > TRAVEL_FEE_CONFIRMATION_THRESHOLD
+            var pendingSeparateFee = state.requiresSeparateTravelFeeAgreement && t.travel <= 0;
+            $('mb-sum-travel').textContent = t.travel > 0
+                ? fmtMoney(t.travel)
+                : (pendingSeparateFee ? 'Thỏa thuận riêng (chưa nhập phí)' : (hasTravelFeeResult ? 'Miễn phí' : 'Chưa tính'));
+            $('mb-sum-travel').style.color = pendingSeparateFee || t.travel > TRAVEL_FEE_CONFIRMATION_THRESHOLD
                 ? 'var(--red)'
                 : (t.travel > 0 ? '#9a6b16' : 'var(--green)');
-            $('mb-sum-travel').style.fontWeight = t.travel > TRAVEL_FEE_CONFIRMATION_THRESHOLD ? '700' : '';
+            $('mb-sum-travel').style.fontWeight = pendingSeparateFee || t.travel > TRAVEL_FEE_CONFIRMATION_THRESHOLD ? '700' : '';
         }
         if ($('mb-sum-total')) $('mb-sum-total').textContent = fmtMoney(t.total);
         if ($('mb-sum-paid')) $('mb-sum-paid').textContent = fmtMoney(t.paid);
@@ -1155,8 +1162,7 @@
         state.distanceRequestId++;
         state.travelFee = 0;
         state.manualTravelFee = false;
-        state.confirmedTravelFee = null;
-        state.confirmedTravelAddress = '';
+        state.requiresSeparateTravelFeeAgreement = false;
         state.selectedDate = getTodayIso();
         state.selectedSlot = '';
         if ($('mb-date')) $('mb-date').value = state.selectedDate;
@@ -1223,7 +1229,9 @@
                     measureSubmitBtn.innerHTML = '<i class="bi bi-calendar-plus"></i> Đặt lịch';
                 }
                 if (measured) {
-                    showAlert('success', 'Đã tính phí di chuyển. Vui lòng kiểm tra tổng tiền rồi nhấn <b>Đặt lịch</b> lần nữa để lưu.');
+                    showAlert('success', state.requiresSeparateTravelFeeAgreement
+                        ? 'Đã đo quãng đường. Phí không được tính tự động; nếu đã chốt phí với khách, nhập mức phí bên dưới rồi nhấn <b>Đặt lịch</b>.'
+                        : 'Đã tính phí di chuyển. Vui lòng kiểm tra tổng tiền rồi nhấn <b>Đặt lịch</b> lần nữa để lưu.');
                 } else {
                     showAlert('error', 'Chưa đo được quãng đường. Vui lòng kiểm tra địa chỉ hoặc nhập phí di chuyển thủ công.');
                 }
@@ -1232,16 +1240,6 @@
         }
 
         var totals = computeTotals();
-        if (totals.travel > TRAVEL_FEE_CONFIRMATION_THRESHOLD &&
-            (state.confirmedTravelFee !== totals.travel || state.confirmedTravelAddress !== addr)) {
-            var distanceText = state.distanceCalculated ? state.distanceKm + ' km' : 'chưa đo được';
-            if (!window.confirm('Phí di chuyển: ' + fmtMoney(totals.travel) + '\nQuãng đường: ' + distanceText + '\n\nVui lòng xác nhận khoản phí này trước khi lưu lịch.')) {
-                return;
-            }
-            state.confirmedTravelFee = totals.travel;
-            state.confirmedTravelAddress = addr;
-        }
-
         var submitBtn = $('mb-btn-submit');
         if (submitBtn) {
             submitBtn.disabled = true;
@@ -1256,11 +1254,15 @@
         fd.append('NgayChup', state.selectedDate);
         fd.append('KhungGio', state.selectedSlot);
         fd.append('DiaDiem', addr);
+        fd.append('ChupTaiStudio', state.locationMode === 'studio' ? 'true' : 'false');
+        fd.append('QuangDuongKm', state.locationMode === 'studio' || state.distanceCalculated
+            ? String(state.locationMode === 'studio' ? 0 : state.distanceKm)
+            : '');
         fd.append('GhiChu', note);
         fd.append('AddonIds', state.selectedAddonIds.join(','));
         fd.append('PhiDiChuyen', String(totals.travel));
-        fd.append('DaXacNhanPhiDiChuyen', state.confirmedTravelFee === totals.travel && state.confirmedTravelAddress === addr ? 'true' : 'false');
-        fd.append('PhiDiChuyenDaXacNhan', state.confirmedTravelFee === totals.travel && state.confirmedTravelAddress === addr ? String(totals.travel) : '0');
+        fd.append('DaXacNhanPhiDiChuyen', 'false');
+        fd.append('PhiDiChuyenDaXacNhan', '0');
         fd.append('HinhThucThanhToan', state.payMode);
         fd.append('PhuongThucThanhToan', payMethod);
         fd.append('TrangThai', status);
@@ -1402,8 +1404,6 @@
                 $('mb-travel-fee').addEventListener('input', function () {
                     state.travelFee = Math.max(0, parseInt(this.value, 10) || 0);
                     state.manualTravelFee = true;
-                    state.confirmedTravelFee = null;
-                    state.confirmedTravelAddress = '';
                     this.style.color = state.travelFee > TRAVEL_FEE_CONFIRMATION_THRESHOLD ? 'var(--red)' : '';
                     this.style.fontWeight = state.travelFee > TRAVEL_FEE_CONFIRMATION_THRESHOLD ? '700' : '';
                     updateSummary();

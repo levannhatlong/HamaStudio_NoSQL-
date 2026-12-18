@@ -517,6 +517,9 @@
         <input type="hidden" id="hSoTienThanhToan" name="SoTienThanhToan" value="0" />
         <input type="hidden" id="hTongTienThucTe" name="TongTienThucTe" value="0" />
         <input type="hidden" id="hPhiDiChuyen" name="PhiDiChuyen" value="0" />
+        <input type="hidden" id="hQuangDuongKm" name="QuangDuongKm" value="0" />
+        <input type="hidden" id="hDaDoKhoangCach" name="DaDoKhoangCach" value="false" />
+        <input type="hidden" id="hChupTaiStudio" name="ChupTaiStudio" value="false" />
         <input type="hidden" id="hDaXacNhanPhiDiChuyen" name="DaXacNhanPhiDiChuyen" value="false" />
         <input type="hidden" id="hPhiDiChuyenDaXacNhan" name="PhiDiChuyenDaXacNhan" value="0" />
 
@@ -1166,6 +1169,7 @@
         var travelFee = 0;
         var travelDistance = 0;
         var travelNote = "";
+        var requiresSeparateTravelFeeAgreement = false;
         var confirmedTravelFee = null;
         var HIGH_TRAVEL_FEE_THRESHOLD = 1000000;
 
@@ -1298,14 +1302,19 @@
             // Ghi giá trị Tổng Tiền Thực Tế để lưu vào Database
             document.getElementById('hTongTienThucTe').value = totalPrice;
             document.getElementById('hPhiDiChuyen').value = String(travelFee);
+            document.getElementById('hQuangDuongKm').value = String(travelDistance);
+            document.getElementById('hDaDoKhoangCach').value = isDistanceCalculated ? 'true' : 'false';
+            document.getElementById('hChupTaiStudio').value = locationMode === 'studio' ? 'true' : 'false';
 
             var basePriceEl = document.getElementById('sumBasePrice');
             if (basePriceEl) basePriceEl.textContent = basePrice.toLocaleString() + ' ₫';
             document.getElementById('sumExtra').textContent = extra.toLocaleString() + ' ₫';
             
-            var feeDisplay = travelFee > 0 ? travelFee.toLocaleString() + ' ₫' : 'Miễn phí';
+            var feeDisplay = requiresSeparateTravelFeeAgreement
+                ? 'Thỏa thuận riêng (chưa cộng)'
+                : (travelFee > 0 ? travelFee.toLocaleString() + ' ₫' : 'Miễn phí');
             document.getElementById('sumTravelFee').textContent = feeDisplay;
-            if (travelFee > 0) {
+            if (requiresSeparateTravelFeeAgreement || travelFee > 0) {
                 document.getElementById('sumTravelFee').className = travelFee > HIGH_TRAVEL_FEE_THRESHOLD
                     ? "fw-bolder text-danger"
                     : "fw-bold text-danger";
@@ -1350,6 +1359,7 @@
 
                 travelFee = 0;
                 travelDistance = 0;
+                requiresSeparateTravelFeeAgreement = false;
                 travelNote = 'Chụp tại Hama Studio (Miễn phí di chuyển)';
                 resetTravelFeeConfirmation();
                 isDistanceCalculated = true;
@@ -1364,6 +1374,7 @@
                 isDistanceCalculated = false;
                 travelFee = 0;
                 travelDistance = 0;
+                requiresSeparateTravelFeeAgreement = false;
                 travelNote = '';
                 resetTravelFeeConfirmation();
                 var distEl2 = document.getElementById('sumDistance');
@@ -2086,6 +2097,7 @@
         function resetDistance() {
             travelFee = 0;
             travelDistance = 0;
+            requiresSeparateTravelFeeAgreement = false;
             travelNote = "";
             resetTravelFeeConfirmation();
             isDistanceCalculated = false;
@@ -2485,8 +2497,15 @@
                     var distanceKm = Math.round(distanceMeters / 1000);
                     
                     travelDistance = distanceKm;
-                    
-                    if (distanceKm <= 10) {
+                    requiresSeparateTravelFeeAgreement = distanceKm > 200;
+
+                    if (requiresSeparateTravelFeeAgreement) {
+                        travelFee = 0;
+                        travelNote = 'Phí di chuyển: thỏa thuận riêng (chưa cộng vào tổng tiền)';
+                        resDiv.style.setProperty('background-color', '#fff5f5', 'important');
+                        resDiv.style.setProperty('border-color', '#dc3545', 'important');
+                        resDiv.innerHTML = `<span class="text-danger fw-bold"><i class="bi bi-exclamation-triangle-fill"></i> Quãng đường ${distanceKm} km — phí di chuyển thỏa thuận riêng, chưa cộng vào đơn. Hama Studio sẽ liên hệ chốt phí sau.</span>`;
+                    } else if (distanceKm <= 10) {
                         travelFee = 0;
                         travelNote = `Phí di chuyển: Miễn phí (${distanceKm} km)`;
                         resDiv.innerHTML = `<span class="text-success fw-bold"><i class="bi bi-check-circle-fill"></i> Khoảng cách (Ô tô): ${distanceKm} km - Miễn phí di chuyển</span>`;

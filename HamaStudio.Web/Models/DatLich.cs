@@ -35,6 +35,10 @@ namespace HamaStudio.Models
         [Column(TypeName = "decimal")]
         public decimal PhiDiChuyen { get; set; } = 0;
 
+        public int QuangDuongKm { get; set; } = 0;
+
+        public bool CanThoaThuanPhiDiChuyenRieng { get; set; } = false;
+
         public bool DaXacNhanPhiDiChuyen { get; set; } = false;
 
         [Column(TypeName = "decimal")]

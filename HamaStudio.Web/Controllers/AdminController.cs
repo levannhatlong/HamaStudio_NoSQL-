@@ -861,7 +861,9 @@ namespace HamaStudio.Controllers
             string TrangThai = "Đã xác nhận",
             bool GuiEmailXacNhan = false,
             bool DaXacNhanPhiDiChuyen = false,
-            decimal PhiDiChuyenDaXacNhan = 0)
+            decimal PhiDiChuyenDaXacNhan = 0,
+            bool ChupTaiStudio = false,
+            int? QuangDuongKm = null)
         {
             if (!IsAdmin()) return Json(new { success = false, message = "Không có quyền truy cập." });
 
@@ -953,11 +955,10 @@ namespace HamaStudio.Controllers
                 }
 
                 decimal extraTotal = selectedAddons.Sum(a => a.GiaTien);
-                decimal travelFee = PhiDiChuyen > 0 ? Math.Round(PhiDiChuyen) : 0m;
-                if (!TravelFeeConfirmation.IsAcknowledged(travelFee, DaXacNhanPhiDiChuyen, PhiDiChuyenDaXacNhan))
-                {
-                    return Json(new { success = false, message = "Vui lòng xác nhận khoản phí di chuyển trước khi đặt lịch." });
-                }
+                int travelDistanceKm = ChupTaiStudio ? 0 : QuangDuongKm.GetValueOrDefault();
+                bool requiresSeparateAgreement = !ChupTaiStudio &&
+                    TravelFeeConfirmation.RequiresSeparateAgreement(travelDistanceKm);
+                decimal travelFee = ChupTaiStudio ? 0m : (PhiDiChuyen > 0 ? Math.Round(PhiDiChuyen) : 0m);
 
                 decimal tongTien = dichVu.GiaTien + extraTotal + travelFee;
 
@@ -996,7 +997,11 @@ namespace HamaStudio.Controllers
                 {
                     autoNotes.Add("Dịch vụ đi kèm: " + string.Join(", ", selectedAddons.Select(a => a.TenDVBS)));
                 }
-                if (travelFee > 0)
+                if (requiresSeparateAgreement && travelFee > 0)
+                {
+                    autoNotes.Add("Phí di chuyển thỏa thuận riêng: " + travelFee.ToString("N0") + "đ (" + travelDistanceKm + " km)");
+                }
+                else if (travelFee > 0)
                 {
                     autoNotes.Add("Phí di chuyển: " + travelFee.ToString("N0") + "đ");
                 }
@@ -1025,9 +1030,11 @@ namespace HamaStudio.Controllers
                     TrangThai = cleanStatus,
                     TongTien = tongTien,
                     PhiDiChuyen = travelFee,
-                    DaXacNhanPhiDiChuyen = travelFee > TravelFeeConfirmation.Threshold && DaXacNhanPhiDiChuyen,
-                    PhiDiChuyenDaXacNhan = travelFee > TravelFeeConfirmation.Threshold ? travelFee : (decimal?)null,
-                    NgayXacNhanPhiDiChuyen = travelFee > TravelFeeConfirmation.Threshold ? DateTime.Now : (DateTime?)null,
+                    QuangDuongKm = travelDistanceKm,
+                    CanThoaThuanPhiDiChuyenRieng = requiresSeparateAgreement,
+                    DaXacNhanPhiDiChuyen = false,
+                    PhiDiChuyenDaXacNhan = null,
+                    NgayXacNhanPhiDiChuyen = null,
                     SoTienDaCoc = soTienDaCoc,
                     NgayHeThongGhiNhan = DateTime.Now
                 };
