@@ -37,6 +37,8 @@ namespace HamaStudio.Helpers
         public string NgayChup { get; set; }   // yyyy-MM-dd
         public string KhungGio { get; set; }   // 08:00, 10:00, 14:00, 16:00, 19:00
         public string DiaDiem { get; set; }
+        public string TenKhach { get; set; }
+        public string SoDienThoai { get; set; }
         public bool IsActive { get; set; }
     }
 
@@ -50,6 +52,8 @@ namespace HamaStudio.Helpers
         public string NgayChupDisplay { get; set; }
         public string KhungGio { get; set; }
         public string DiaDiem { get; set; }
+        public string TenKhach { get; set; }
+        public string SoDienThoai { get; set; }
         public bool IsSlotAvailable { get; set; }
         public int BookedCount { get; set; }
         public int MaxSlots { get; set; }
@@ -69,15 +73,20 @@ namespace HamaStudio.Helpers
         public AdminContactInfo ContactInfo { get; set; }
         public ChatBookingProposal BookingProposal { get; set; }
         public ChatBookingDraft UpdatedDraft { get; set; }
+        public ChatAiState UpdatedState { get; set; }
     }
 
+    /// <summary>
+    /// AI Orchestrator cho Hama Studio — thiết kế theo kiến trúc GoDine (TurnContext + TurnAnalysis + Slot Validation + Policy State Machine).
+    /// </summary>
     public static class ChatAiService
     {
-        private static readonly HttpClient _http = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
-        private const string ContactMarker = "[[CONTACT_ADMIN]]";
+        private static readonly HttpClient _http = new HttpClient { Timeout = TimeSpan.FromSeconds(14) };
         private static readonly CultureInfo ViCulture = new CultureInfo("vi-VN");
-        public static readonly string[] OfficialSlots = { "08:00", "10:00", "14:00", "16:00", "19:00" };
-        private static readonly int[] OfficialSlotHours = { 8, 10, 14, 16, 19 };
+        public static readonly string[] OfficialSlots = ChatNlpParsers.OfficialSlots;
+
+        private const string StudioAddressFull = "Chụp tại Hama Studio (123 Võ Nguyên Giáp, Ngũ Hành Sơn, Đà Nẵng)";
+        private const string SafeOverrideText = "Dạ em đã ghi nhận thông tin dự kiến của anh/chị. Nhân viên Hama Studio sẽ kiểm tra và xác nhận lại ngay ạ.";
 
         private class StudioSnapshot
         {
@@ -92,10 +101,24 @@ namespace HamaStudio.Helpers
             public double OverallAvgRating { get; set; }
         }
 
-        public static AdminContactInfo GetPublicContactInfo()
+        private class GeminiTurnAnalysis
         {
-            return new AdminContactInfo();
+            public string Intent { get; set; }
+            public int? ServiceId { get; set; }
+            public string Date { get; set; }
+            public string Slot { get; set; }
+            public string Address { get; set; }
+            public string CustomerName { get; set; }
+            public string CustomerPhone { get; set; }
+            public string Confirmation { get; set; }
+            public bool HandoffNeeded { get; set; }
+            public string HandoffReason { get; set; }
+            public bool AnswerInProfile { get; set; } = true;
+            public string Reply { get; set; }
+            public List<string> FollowUpSuggestions { get; set; } = new List<string>();
         }
+
+        public static AdminContactInfo GetPublicContactInfo() => new AdminContactInfo();
 
         private static StudioSnapshot LoadSnapshot(MongoDBContext db)
         {
@@ -154,26 +177,24 @@ namespace HamaStudio.Helpers
             {
                 var services = db.DichVus.Find(_ => true).SortByDescending(d => d.GiaTien).Limit(3).ToList();
                 var sampleDate = DateTime.Today.AddDays(5).ToString("dd/MM/yyyy");
-                suggestions.Add($"Đặt lịch chụp kỷ yếu ngày {sampleDate} lúc 14h tại 123 Võ Nguyên Giáp, Đà Nẵng");
+                suggestions.Add($"Đặt lịch chụp kỷ yếu ngày {sampleDate} lúc 14h tại studio");
                 suggestions.Add("Bảng giá các gói chụp hiện có là bao nhiêu?");
                 if (services.Any())
                 {
                     string topName = services[0].TenDichVu ?? "";
-                    string displayTop = topName.StartsWith("Gói", StringComparison.OrdinalIgnoreCase)
-                        ? topName
-                        : ("Gói " + topName);
+                    string displayTop = topName.StartsWith("Gói", StringComparison.OrdinalIgnoreCase) ? topName : ("Gói " + topName);
                     suggestions.Add(displayTop + " gồm những đặc quyền gì?");
                 }
-                suggestions.Add("Studio có những dịch vụ bổ sung nào?");
+                suggestions.Add("Studio có gói nào dưới 3 triệu không?");
                 suggestions.Add("Quy định đặt lịch và đặt cọc như thế nào?");
-                suggestions.Add("Tôi muốn tư vấn concept riêng với Admin");
+                suggestions.Add("Tôi muốn tư vấn concept riêng với nhân viên");
             }
             catch
             {
-                suggestions.Add("Đặt lịch chụp ảnh cưới ngày mai lúc 10h tại Đà Nẵng");
+                suggestions.Add("Đặt lịch chụp ảnh cưới cuối tuần lúc 10h tại studio");
                 suggestions.Add("Bảng giá các gói chụp hiện có?");
                 suggestions.Add("Quy định đặt lịch và đặt cọc?");
-                suggestions.Add("Liên hệ Admin tư vấn trực tiếp");
+                suggestions.Add("Tôi muốn gặp nhân viên tư vấn");
             }
             return suggestions;
         }
@@ -192,7 +213,9 @@ namespace HamaStudio.Helpers
             DateTime targetDate,
             string slot,
             string address,
-            bool isLoggedIn)
+            bool isLoggedIn,
+            string customerName = null,
+            string customerPhone = null)
         {
             string normalizedSlot = NormalizeSlotOrDefault(slot);
             var rangeStart = targetDate.Date.AddDays(-1);
@@ -206,12 +229,13 @@ namespace HamaStudio.Helpers
 
             int maxSlots = Math.Max(1, svc.GioiHanTho);
             int bookedCount = sameDayBookings.Count(b => string.Equals((b.KhungGio ?? "").Trim(), normalizedSlot, StringComparison.OrdinalIgnoreCase));
-            bool available = bookedCount < maxSlots;
+            bool available = bookedCount < maxSlots && !ChatNlpParsers.IsSlotInPast(targetDate, normalizedSlot, DateTime.Now);
 
             var altSlots = new List<string>();
             foreach (var s in OfficialSlots)
             {
                 if (s == normalizedSlot) continue;
+                if (ChatNlpParsers.IsSlotInPast(targetDate, s, DateTime.Now)) continue;
                 int cnt = sameDayBookings.Count(b => string.Equals((b.KhungGio ?? "").Trim(), s, StringComparison.OrdinalIgnoreCase));
                 if (cnt < maxSlots) altSlots.Add(s);
             }
@@ -229,6 +253,8 @@ namespace HamaStudio.Helpers
                 NgayChupDisplay = targetDate.ToString("dd/MM/yyyy"),
                 KhungGio = normalizedSlot,
                 DiaDiem = cleanAddr,
+                TenKhach = (customerName ?? "").Trim(),
+                SoDienThoai = (customerPhone ?? "").Trim(),
                 IsSlotAvailable = available,
                 BookedCount = bookedCount,
                 MaxSlots = maxSlots,
@@ -243,543 +269,10 @@ namespace HamaStudio.Helpers
             if (string.IsNullOrWhiteSpace(rawSlot)) return "08:00";
             string trimmed = rawSlot.Trim();
             if (OfficialSlots.Contains(trimmed)) return trimmed;
-
-            string note;
-            string extracted = TryExtractTimeSlot(trimmed, out note);
-            return extracted ?? "08:00";
+            return ChatNlpParsers.TryExtractTimeSlot(trimmed, out _) ?? "08:00";
         }
 
-        private static DateTime? TryExtractDate(string message)
-        {
-            if (string.IsNullOrWhiteSpace(message)) return null;
-            string norm = NormalizeText(message);
-
-            if (norm.Contains("hom nay") || norm.Contains("today"))
-                return DateTime.Today;
-            if (norm.Contains("ngay mai") || norm.Contains("tomorrow"))
-                return DateTime.Today.AddDays(1);
-            if (norm.Contains("ngay kia") || Regex.IsMatch(norm, @"\bngay mot\b"))
-                return DateTime.Today.AddDays(2);
-
-            // dd/MM/yyyy or dd-MM-yyyy
-            var m1 = Regex.Match(message, @"\b(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})\b");
-            if (m1.Success &&
-                int.TryParse(m1.Groups[1].Value, out int d1) &&
-                int.TryParse(m1.Groups[2].Value, out int mo1) &&
-                int.TryParse(m1.Groups[3].Value, out int y1))
-            {
-                try { return new DateTime(y1, mo1, d1); } catch { }
-            }
-
-            // yyyy-MM-dd
-            var m2 = Regex.Match(message, @"\b(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})\b");
-            if (m2.Success &&
-                int.TryParse(m2.Groups[1].Value, out int y2) &&
-                int.TryParse(m2.Groups[2].Value, out int mo2) &&
-                int.TryParse(m2.Groups[3].Value, out int d2))
-            {
-                try { return new DateTime(y2, mo2, d2); } catch { }
-            }
-
-            // "ngày 20 tháng 12 [năm 2026]"
-            var m3 = Regex.Match(norm, @"(?:ngay\s*)?(\d{1,2})\s+thang\s+(\d{1,2})(?:\s*(?:nam\s*)?(\d{4}))?");
-            if (m3.Success &&
-                int.TryParse(m3.Groups[1].Value, out int d3) &&
-                int.TryParse(m3.Groups[2].Value, out int mo3))
-            {
-                int y3 = m3.Groups[3].Success && int.TryParse(m3.Groups[3].Value, out int parsedY)
-                    ? parsedY
-                    : DateTime.Today.Year;
-                try
-                {
-                    var dt = new DateTime(y3, mo3, d3);
-                    if (!m3.Groups[3].Success && dt < DateTime.Today)
-                        dt = new DateTime(y3 + 1, mo3, d3);
-                    return dt;
-                }
-                catch { }
-            }
-
-            // dd/MM or dd-MM (không có năm)
-            var m4 = Regex.Match(message, @"(?:ng[aà]y\s+)?\b(\d{1,2})[\/\-](\d{1,2})\b(?!\s*[\/\-]\d)");
-            if (m4.Success &&
-                int.TryParse(m4.Groups[1].Value, out int d4) &&
-                int.TryParse(m4.Groups[2].Value, out int mo4) &&
-                mo4 >= 1 && mo4 <= 12 && d4 >= 1 && d4 <= 31)
-            {
-                try
-                {
-                    var dt = new DateTime(DateTime.Today.Year, mo4, d4);
-                    if (dt < DateTime.Today)
-                        dt = new DateTime(DateTime.Today.Year + 1, mo4, d4);
-                    return dt;
-                }
-                catch { }
-            }
-
-            return null;
-        }
-
-        private static string TryExtractTimeSlot(string message, out string roundedNote)
-        {
-            roundedNote = null;
-            if (string.IsNullOrWhiteSpace(message)) return null;
-            string norm = NormalizeText(message);
-
-            // Match explicit hour formats: "14:00", "14h30", "14h", "2h chieu", "8 gio sang", "7h toi"
-            var m = Regex.Match(norm, @"\b(\d{1,2})\s*(?::(\d{2})|h(\d{2})?|gio(?:\s*(\d{2}))?)\s*(sang|trua|chieu|toi|am|pm)?\b");
-            if (m.Success && int.TryParse(m.Groups[1].Value, out int hour))
-            {
-                string period = m.Groups[5].Success ? m.Groups[5].Value : "";
-                if (period == "chieu" || period == "toi" || period == "pm")
-                {
-                    if (hour >= 1 && hour <= 11) hour += 12;
-                }
-                else if (hour >= 1 && hour <= 6 && period != "sang" && period != "am")
-                {
-                    // Ví dụ "2h", "4h" trong ngữ cảnh chụp ảnh thường là 14h, 16h
-                    hour += 12;
-                }
-
-                if (hour >= 6 && hour <= 22)
-                {
-                    int bestIdx = 0;
-                    int minDiff = int.MaxValue;
-                    for (int i = 0; i < OfficialSlotHours.Length; i++)
-                    {
-                        int diff = Math.Abs(OfficialSlotHours[i] - hour);
-                        if (diff < minDiff)
-                        {
-                            minDiff = diff;
-                            bestIdx = i;
-                        }
-                    }
-
-                    string mapped = OfficialSlots[bestIdx];
-                    if (OfficialSlotHours[bestIdx] != hour)
-                    {
-                        roundedNote = $"Giờ bạn chọn ({hour:D2}:00) được khớp vào khung giờ gần nhất của studio là **{mapped}**.";
-                    }
-                    return mapped;
-                }
-            }
-
-            // Match Vietnamese time-of-day phrases
-            if (norm.Contains("chieu muon")) return "16:00";
-            if (norm.Contains("buoi sang") || Regex.IsMatch(norm, @"\bsang\b")) return "08:00";
-            if (norm.Contains("buoi trua") || Regex.IsMatch(norm, @"\btrua\b")) return "10:00";
-            if (norm.Contains("buoi chieu") || Regex.IsMatch(norm, @"\bchieu\b")) return "14:00";
-            if (norm.Contains("buoi toi") || Regex.IsMatch(norm, @"\btoi\b")) return "19:00";
-
-            return null;
-        }
-
-        private static string TryExtractAddress(string message, bool waitingOnlyForAddress, List<DichVu> matchedServices)
-        {
-            if (string.IsNullOrWhiteSpace(message)) return null;
-            string trimmed = message.Trim();
-            string normFull = NormalizeText(trimmed);
-
-            // 0. Nhận diện nhanh "Chụp tại studio" / "tại studio" / "ở studio" / "hama studio"
-            if (Regex.IsMatch(normFull, @"(?:chup\s+tai|tai|o)\s+(?:hama\s+)?studio\b") ||
-                normFull.Contains("chup tai studio") ||
-                normFull.Contains("hama studio"))
-            {
-                return "Chụp tại Hama Studio (123 Võ Nguyên Giáp, Ngũ Hành Sơn, Đà Nẵng)";
-            }
-
-            // 1. Dạng phân tách rõ ràng bằng dấu "+", ",", ";", "|", xuống dòng hoặc " - "
-            //    VD: "doanh nhân, ngày mai, 10 giờ, 9 châu văn liêm, đà nẵng"
-            //    VD: "kỷ yếu + 25/12/2026 + 14h + 123 Võ Nguyên Giáp, Đà Nẵng"
-            if (Regex.IsMatch(trimmed, @"[+,;|\r\n]") || trimmed.Contains(" - "))
-            {
-                var rawSegments = Regex.Split(trimmed, @"\s*(?:[+,;|\r\n]+|\s+-\s+)\s*")
-                    .Select(s => s.Trim())
-                    .Where(s => !string.IsNullOrEmpty(s))
-                    .ToList();
-
-                if (rawSegments.Count >= 2)
-                {
-                    var locationParts = new List<string>();
-                    foreach (var seg in rawSegments)
-                    {
-                        string segNorm = NormalizeText(seg);
-                        if (string.IsNullOrWhiteSpace(segNorm)) continue;
-
-                        // Kiểm tra segment độc lập chỉ ghi "studio"
-                        if (segNorm == "studio" || segNorm == "tai studio" || segNorm == "o studio" || segNorm == "chup tai studio")
-                        {
-                            return "Chụp tại Hama Studio (123 Võ Nguyên Giáp, Ngũ Hành Sơn, Đà Nẵng)";
-                        }
-
-                        // Bỏ qua segment chỉ là ngày hoặc chỉ là giờ
-                        if (IsPureDateSegment(seg)) continue;
-                        if (IsPureTimeSegment(seg)) continue;
-
-                        // Bỏ qua segment chỉ là tên gói / lời mở đầu đặt lịch
-                        if (IsPureServiceOrCommandSegment(seg, matchedServices)) continue;
-
-                        // Bóc sạch tiền tố địa chỉ nếu có trong segment
-                        string cleanedSeg = Regex.Replace(seg, @"^(?:địa\s*chỉ(?:\s*chụp)?|địa\s*điểm(?:\s*chụp)?|chụp\s*tại|chụp\s*ở|tại|ở|address)\s*:?\s*", "", RegexOptions.IgnoreCase).Trim();
-                        // Nếu segment trộn lẫn "ngày/giờ + địa chỉ" hoặc "ngày/giờ + tên gói"
-                        cleanedSeg = StripInlineDateTimeFromSegment(cleanedSeg);
-                        if (string.IsNullOrWhiteSpace(cleanedSeg) || IsPureServiceOrCommandSegment(cleanedSeg, matchedServices)) continue;
-                        if (cleanedSeg.Length >= 2)
-                        {
-                            locationParts.Add(cleanedSeg);
-                        }
-                    }
-
-                    if (locationParts.Any())
-                    {
-                        string joined = string.Join(", ", locationParts).Trim(' ', ',', '.', '-', ':');
-                        if (joined.Length >= 3)
-                            return joined;
-                    }
-                }
-            }
-
-            // 2. Dạng ngôn ngữ tự nhiên có từ khóa chỉ địa chỉ: "địa chỉ ...", "tại ...", "ở ..."
-            var match = Regex.Match(
-                trimmed,
-                @"(?:địa\s*chỉ(?:\s*chụp)?|địa\s*điểm(?:\s*chụp)?|chụp\s*tại|chụp\s*ở|tại|ở|address)\s*:?\s*([^;\n]+)",
-                RegexOptions.IgnoreCase);
-
-            if (match.Success)
-            {
-                string addr = match.Groups[1].Value.Trim();
-                addr = Regex.Split(addr, @"\s+(?:vào\s+ngày|ngày\s+\d|lúc\s+\d|\d{1,2}h\b|\d{1,2}:\d{2}|khung\s+giờ|gói\s+)", RegexOptions.IgnoreCase)[0];
-                addr = addr.Trim(' ', ',', '.', '-', ':', '+');
-                string addrNorm = NormalizeText(addr);
-                if (addrNorm == "studio" || addrNorm == "hama studio")
-                    return "Chụp tại Hama Studio (123 Võ Nguyên Giáp, Ngũ Hành Sơn, Đà Nẵng)";
-                if (addr.Length >= 3)
-                    return addr;
-            }
-
-            // 3. Dạng tự do KHÔNG dấu phẩy và KHÔNG từ khóa "tại/ở" (VD: "doanh nhân ngày mai 10 giờ 9 châu văn liêm đà nẵng")
-            string residual = ExtractResidualAddress(trimmed, matchedServices);
-            if (!string.IsNullOrWhiteSpace(residual))
-            {
-                string resNorm = NormalizeText(residual);
-                if (resNorm == "studio" || resNorm == "hama studio")
-                    return "Chụp tại Hama Studio (123 Võ Nguyên Giáp, Ngũ Hành Sơn, Đà Nẵng)";
-                return residual;
-            }
-
-            // 4. Nếu đang trong luồng chờ đúng duy nhất địa chỉ, chấp nhận câu trả lời ngắn gọn của khách
-            if (waitingOnlyForAddress)
-            {
-                if (normFull == "studio" || normFull.Contains("tai studio") || normFull.Contains("chup tai studio"))
-                    return "Chụp tại Hama Studio (123 Võ Nguyên Giáp, Ngũ Hành Sơn, Đà Nẵng)";
-
-                string cleaned = Regex.Replace(trimmed, @"^(?:địa\s*chỉ|tại|ở)\s*:?\s*", "", RegexOptions.IgnoreCase).Trim();
-                if (cleaned.Length >= 3 && !ContainsAny(NormalizeText(cleaned), "huy", "thoi", "bang gia", "bao nhieu"))
-                    return cleaned;
-            }
-
-            return null;
-        }
-
-        private static bool IsPureDateSegment(string seg)
-        {
-            if (!TryExtractDate(seg).HasValue) return false;
-            string s = NormalizeText(seg);
-            s = Regex.Replace(s, @"\b(hom nay|ngay mai|ngay kia|ngay mot|today|tomorrow|vao|ngay|thang|nam|luc)\b", " ");
-            s = Regex.Replace(s, @"\b\d{1,4}([\/\-]\d{1,2}){1,2}\b", " ");
-            s = Regex.Replace(s, @"\b\d{1,4}\b", " ");
-            s = Regex.Replace(s, @"[^a-z0-9]", "").Trim();
-            return s.Length == 0;
-        }
-
-        private static bool IsPureTimeSegment(string seg)
-        {
-            string dummy;
-            if (TryExtractTimeSlot(seg, out dummy) == null) return false;
-            string s = NormalizeText(seg);
-            s = Regex.Replace(s, @"\b\d{1,2}\s*(?::\d{2}|h\d{0,2}|gio(?:\s*\d{2})?)\s*(?:sang|trua|chieu|toi|am|pm)?\b", " ");
-            s = Regex.Replace(s, @"\b(khung|gio|luc|vao|buoi|sang|trua|chieu|muon|toi|doi|sang)\b", " ");
-            s = Regex.Replace(s, @"[^a-z0-9]", "").Trim();
-            return s.Length == 0;
-        }
-
-        private static bool IsPureServiceOrCommandSegment(string seg, List<DichVu> matchedServices)
-        {
-            string norm = NormalizeText(seg);
-            // Nếu segment có chứa số nhà (chữ số kèm tên đường) hoặc tên tỉnh/thành phổ biến -> KHÔNG phải tên gói
-            if (Regex.IsMatch(norm, @"\b\d+[a-z]?\s+[a-z]{2,}")) return false;
-            if (ContainsAny(norm, "da nang", "ha noi", "ho chi minh", "sai gon", "hue", "hoi an", "quang nam", "quang ngai", "nha trang", "da lat", "ha tinh", "duong", "phuong", "quan", "thanh pho", "bien"))
-                return false;
-
-            var words = TokenizeWords(norm);
-            if (!words.Any()) return true;
-
-            var nonAddrWords = new HashSet<string>
-            {
-                "toi", "minh", "em", "anh", "chi", "muon", "can", "dat", "lich", "book", "booking", "chup",
-                "goi", "dich", "vu", "chon", "cho", "giup", "len", "dang", "ky", "anh", "la", "va", "voi",
-                "cuoi", "prewedding", "wedding", "studio", "ngoai", "canh", "cao", "cap", "co", "ban",
-                "ky", "yeu", "lop", "premium", "gia", "dinh", "niem", "chan", "dung", "nghe", "thuat",
-                "portrait", "profile", "doanh", "nhan", "san", "pham", "my", "nang", "tho", "vuon", "hoa",
-                "su", "kien", "event", "nua", "ngay", "em", "be", "newborn", "baby", "tot", "nghiep"
-            };
-
-            if (matchedServices != null)
-            {
-                foreach (var svc in matchedServices)
-                {
-                    foreach (var w in TokenizeWords(NormalizeText(svc.TenDichVu)))
-                        nonAddrWords.Add(w);
-                    if (svc.DanhMucDichVu != null)
-                    {
-                        foreach (var w in TokenizeWords(NormalizeText(svc.DanhMucDichVu.TenDanhMuc)))
-                            nonAddrWords.Add(w);
-                    }
-                }
-            }
-
-            int unknownCount = words.Count(w => !nonAddrWords.Contains(w));
-            return unknownCount == 0;
-        }
-
-        private static string StripInlineDateTimeFromSegment(string seg)
-        {
-            string s = seg;
-            s = Regex.Replace(s, @"\b(?:vào\s+)?(?:ngày\s+)?\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{4})?\b", "", RegexOptions.IgnoreCase);
-            s = Regex.Replace(s, @"\b(?:lúc\s+)?\d{1,2}\s*(?::\d{2}|h\d{0,2}|giờ(?:\s*\d{2})?)\s*(?:sáng|trưa|chiều|tối|am|pm)?\b", "", RegexOptions.IgnoreCase);
-            s = Regex.Replace(s, @"\b(?:hôm\s+nay|ngày\s+mai|ngày\s+kia)\b", "", RegexOptions.IgnoreCase);
-            s = Regex.Replace(s, @"^(?:tại|ở|địa\s*chỉ|địa\s*điểm)\s*:?\s*", "", RegexOptions.IgnoreCase);
-            return Regex.Replace(s, @"\s{2,}", " ").Trim(' ', ',', '.', '-', ':');
-        }
-
-        private static string ExtractResidualAddress(string rawMessage, List<DichVu> matchedServices)
-        {
-            string s = rawMessage;
-            // Xóa ngày & giờ
-            s = Regex.Replace(s, @"\b\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2}\b", " ", RegexOptions.IgnoreCase);
-            s = Regex.Replace(s, @"\b(?:vào\s+)?(?:ngày\s+)?\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{4})?\b", " ", RegexOptions.IgnoreCase);
-            s = Regex.Replace(s, @"(?:ngày\s*)?\b\d{1,2}\s+tháng\s+\d{1,2}(?:\s*(?:năm\s*)?\d{4})?\b", " ", RegexOptions.IgnoreCase);
-            s = Regex.Replace(s, @"\b(?:hôm\s+nay|ngày\s+mai|ngày\s+kia|ngày\s+mốt)\b", " ", RegexOptions.IgnoreCase);
-            s = Regex.Replace(s, @"\b(?:lúc\s+|khung\s+giờ\s+)?\d{1,2}\s*(?::\d{2}|h\d{0,2}|giờ(?:\s*\d{2})?)\s*(?:sáng|trưa|chiều|tối|am|pm)?\b", " ", RegexOptions.IgnoreCase);
-            s = Regex.Replace(s, @"\b(?:buổi\s+)?(?:sáng|trưa|chiều\s+muộn|chiều|tối)\b", " ", RegexOptions.IgnoreCase);
-
-            // Xóa cụm tên gói đã khớp
-            if (matchedServices != null)
-            {
-                foreach (var svc in matchedServices)
-                {
-                    if (!string.IsNullOrWhiteSpace(svc.TenDichVu))
-                        s = Regex.Replace(s, Regex.Escape(svc.TenDichVu), " ", RegexOptions.IgnoreCase);
-                }
-            }
-
-            // Xóa các từ khóa đặt lịch & từ khóa tên gói ngắn ở đầu câu
-            var strippedTokens = new List<string>();
-            var leadNoise = new HashSet<string>
-            {
-                "toi", "minh", "em", "anh", "chi", "muon", "can", "dat", "lich", "book", "chup",
-                "goi", "dich", "vu", "chon", "cho", "giup", "len", "dang", "ky", "vao", "luc",
-                "ngay", "gio", "khung", "nhanh", "nhe", "nha", "a", "voi", "tai", "o", "dia", "chi", "diem",
-                "cuoi", "prewedding", "wedding", "ky", "yeu", "gia", "dinh", "chan", "dung",
-                "profile", "doanh", "nhan", "san", "pham", "my", "pham", "nang", "tho", "su", "kien",
-                "em", "be", "newborn", "cao", "cap", "co", "ban", "ngoai", "canh", "premium", "lop"
-            };
-
-            var rawParts = s.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-            bool startedAddress = false;
-            foreach (var tok in rawParts)
-            {
-                string cleanTok = tok.Trim(',', '.', ';', '-', ':', '+');
-                string normTok = NormalizeText(cleanTok);
-                if (string.IsNullOrEmpty(normTok)) continue;
-
-                if (!startedAddress && leadNoise.Contains(normTok))
-                    continue;
-
-                startedAddress = true;
-                strippedTokens.Add(tok);
-            }
-
-            // Cắt các từ đệm cuối câu ("nhé", "ạ", "giúp tôi")
-            while (strippedTokens.Count > 0)
-            {
-                string lastNorm = NormalizeText(strippedTokens[strippedTokens.Count - 1].Trim(',', '.', '!', '?', ' '));
-                if (lastNorm == "nhe" || lastNorm == "a" || lastNorm == "nha" || lastNorm == "giup" || lastNorm == "toi" || lastNorm == "voi")
-                    strippedTokens.RemoveAt(strippedTokens.Count - 1);
-                else
-                    break;
-            }
-
-            string candidate = string.Join(" ", strippedTokens).Trim(' ', ',', '.', '-', ':', ';', '+');
-            if (candidate.Length < 4) return null;
-
-            // Tuyệt đối không bắt nhầm câu hỏi (hỏi lịch trống, hỏi giá, hỏi gói...) thành địa chỉ
-            string candNorm = NormalizeText(candidate);
-            if (candidate.Contains("?") || ContainsAny(candNorm,
-                "con trong", "trong khong", "lich trong", "con cho", "con lich", "nhung goi nao",
-                "goi nao", "gio nao", "khung gio nao", "bao nhieu", "nhu the nao", "co khong",
-                "tu van", "so sanh", "re nhat", "dat nhat", "cao nhat", "thap nhat", "duoi ",
-                "bang gia", "dac quyen", "bo sung", "available", "what", "which", "how much"))
-            {
-                return null;
-            }
-
-            // Yêu cầu tối thiểu có số nhà hoặc >= 2 từ để tránh bắt nhầm 1 từ rời rạc
-            var candWords = TokenizeWords(candNorm);
-            if (candWords.Count < 2 && !Regex.IsMatch(candidate, @"\d"))
-                return null;
-
-            return candidate;
-        }
-
-        private static string BuildDateAvailabilityText(MongoDBContext db, StudioSnapshot snap, DateTime targetDate, List<DichVu> filterServices = null)
-        {
-            var rangeStart = targetDate.Date.AddDays(-1);
-            var rangeEnd = targetDate.Date.AddDays(2);
-            var bookings = db.DatLiches
-                .Find(b => b.NgayChup >= rangeStart && b.NgayChup < rangeEnd && b.TrangThai != "Đã hủy")
-                .ToList()
-                .Where(b => b.NgayChup.ToLocalTime().Date == targetDate.Date || b.NgayChup.Date == targetDate.Date)
-                .ToList();
-
-            var servicesToCheck = (filterServices != null && filterServices.Any())
-                ? filterServices
-                : snap.Services;
-
-            var sb = new StringBuilder();
-            sb.AppendLine($"Tình trạng lịch trống ngày **{targetDate:dd/MM/yyyy}** (5 khung giờ chính thức: `{string.Join("`, `", OfficialSlots)}`):");
-
-            var fullyOpen = new List<DichVu>();
-            var partiallyBooked = new List<string>();
-            var fullyBooked = new List<string>();
-
-            foreach (var svc in servicesToCheck)
-            {
-                int maxSlots = Math.Max(1, svc.GioiHanTho);
-                var svcBookings = bookings.Where(b => b.MaDichVu == svc.MaDichVu).ToList();
-                if (!svcBookings.Any())
-                {
-                    fullyOpen.Add(svc);
-                    continue;
-                }
-
-                var openSlots = new List<string>();
-                var closedSlots = new List<string>();
-                foreach (var s in OfficialSlots)
-                {
-                    int cnt = svcBookings.Count(b => string.Equals((b.KhungGio ?? "").Trim(), s, StringComparison.OrdinalIgnoreCase));
-                    if (cnt < maxSlots) openSlots.Add($"{s} (còn {maxSlots - cnt}/{maxSlots})");
-                    else closedSlots.Add(s);
-                }
-
-                if (!openSlots.Any())
-                {
-                    fullyBooked.Add($"• **{svc.TenDichVu}**: Đã kín tất cả các khung giờ.");
-                }
-                else
-                {
-                    string closedNote = closedSlots.Any() ? $" | Hết chỗ: {string.Join(", ", closedSlots)}" : "";
-                    partiallyBooked.Add($"• **{svc.TenDichVu}** ({svc.GiaTien.ToString("N0", ViCulture)} đ): Còn trống {string.Join(", ", openSlots)}{closedNote}");
-                }
-            }
-
-            if (fullyOpen.Any())
-            {
-                sb.AppendLine($"- **Còn trống đầy đủ cả 5 khung giờ** ({fullyOpen.Count} gói):");
-                foreach (var svc in fullyOpen)
-                {
-                    sb.AppendLine($"  • **{svc.TenDichVu}** — {svc.GiaTien.ToString("N0", ViCulture)} đ (tối đa {Math.Max(1, svc.GioiHanTho)} ekip/ca)");
-                }
-            }
-
-            if (partiallyBooked.Any())
-            {
-                sb.AppendLine("- **Gói đã có khách đặt một phần (vẫn còn chỗ):**");
-                foreach (var line in partiallyBooked) sb.AppendLine("  " + line);
-            }
-
-            if (fullyBooked.Any())
-            {
-                sb.AppendLine("- **Gói đã kín lịch trong ngày:**");
-                foreach (var line in fullyBooked) sb.AppendLine("  " + line);
-            }
-
-            return sb.ToString().Trim();
-        }
-
-        private static string BuildSystemInstruction(MongoDBContext db, StudioSnapshot snap, DateTime? queriedDate, ChatBookingDraft draft, string uiLang)
-        {
-            var contact = GetPublicContactInfo();
-            var sb = new StringBuilder();
-
-            sb.AppendLine("Bạn là Trợ lý AI chính thức của Hama Studio (studio chụp ảnh nghệ thuật tại Đà Nẵng).");
-            sb.AppendLine("NHIỆM VỤ:");
-            sb.AppendLine("1. Phân tích ngôn ngữ tự nhiên của khách hàng và CHỈ trả lời dựa trên DỮ LIỆU DATABASE HAMA STUDIO bên dưới.");
-            sb.AppendLine("2. Trả lời thân thiện, ngắn gọn, ĐÚNG TRỌNG TÂM câu hỏi khách vừa nêu, đúng ngôn ngữ khách dùng (ưu tiên: " + (string.IsNullOrEmpty(uiLang) ? "vi" : uiLang) + ").");
-            sb.AppendLine("   - PHÂN BIỆT RÕ CÂU HỎI TRA CỨU (hỏi lịch trống ngày mai/ngày cụ thể, hỏi bảng giá, so sánh gói, hỏi dịch vụ bổ sung...) VỚI YÊU CẦU ĐẶT LỊCH: Nếu khách chỉ đang HỎI (ví dụ: 'ngày mai còn trống những gói nào?', 'gói nào rẻ nhất?'), hãy trả lời TRỰC TIẾP câu hỏi dựa trên dữ liệu bên dưới — TUYỆT ĐỐI KHÔNG tự ý tạo bản nháp đặt lịch hay coi nội dung câu hỏi là địa chỉ.");
-            sb.AppendLine("3. HỖ TRỢ ĐẶT LỊCH NHANH: Chỉ khi khách thể hiện ý định ĐẶT LỊCH (hoặc gửi đủ cụm tên gói + ngày + giờ + địa chỉ), bạn mới ánh xạ sang đúng MaDichVu, ngày (yyyy-MM-dd từ hôm nay " + DateTime.Today.ToString("yyyy-MM-dd") + " trở đi), giờ (5 khung giờ chính thức: 08:00, 10:00, 14:00, 16:00, 19:00), và địa chỉ (hoặc 'Chụp tại Hama Studio (123 Võ Nguyên Giáp, Ngũ Hành Sơn, Đà Nẵng)' nếu khách chọn chụp tại studio).");
-            sb.AppendLine("   - Nếu khách muốn đặt lịch nhưng còn thiếu thông tin nào (gói chụp / ngày / giờ / địa chỉ), hãy hỏi ngắn gọn những mục còn thiếu và gợi ý các gói phù hợp.");
-            sb.AppendLine("   - Khi đã xác định ĐỦ cả 4 thông tin (serviceId, date định dạng yyyy-MM-dd từ hôm nay " + DateTime.Today.ToString("yyyy-MM-dd") + " trở đi, slot thuộc 08:00/10:00/14:00/16:00/19:00, address), hãy trả lời ngắn gọn rằng bạn đã lên lịch dự kiến và BẮT BUỘC gắn ở dòng cuối cùng đúng định dạng:");
-            sb.AppendLine("     [[BOOKING_DRAFT:{\"serviceId\":1,\"date\":\"2026-12-25\",\"slot\":\"14:00\",\"address\":\"123 Võ Nguyên Giáp, Đà Nẵng\"}]]");
-            sb.AppendLine("   - Hệ thống server sẽ tự động kiểm tra lịch trống thực tế trong MongoDB và hiển thị thẻ Xác nhận lịch / Chỉnh sửa lịch cho khách.");
-            sb.AppendLine($"4. QUY TẮC NGOÀI PHẠM VI DATABASE: Nếu câu hỏi KHÔNG có trong dữ liệu bên dưới (thương lượng giảm giá riêng, khiếu nại, concept thiết kế riêng chưa có trong bảng giá, hợp tác, câu hỏi ngoài Hama Studio...), KHÔNG bịa đặt; mời khách liên hệ Admin và thêm đúng `{ContactMarker}` ở dòng cuối cùng.");
-            sb.AppendLine();
-
-            if (draft != null && draft.IsActive)
-            {
-                sb.AppendLine("=== THÔNG TIN LỊCH KHÁCH ĐANG ĐIỀN DỞ TRONG PHIÊN NÀY ===");
-                sb.AppendLine($"- MaDichVu: {(draft.MaDichVu.HasValue ? draft.MaDichVu.Value.ToString() : "chưa có")}");
-                sb.AppendLine($"- NgayChup: {(string.IsNullOrEmpty(draft.NgayChup) ? "chưa có" : draft.NgayChup)}");
-                sb.AppendLine($"- KhungGio: {(string.IsNullOrEmpty(draft.KhungGio) ? "chưa có" : draft.KhungGio)}");
-                sb.AppendLine($"- DiaDiem: {(string.IsNullOrEmpty(draft.DiaDiem) ? "chưa có" : draft.DiaDiem)}");
-                sb.AppendLine();
-            }
-
-            sb.AppendLine("=== THÔNG TIN CÔNG KHAI HAMA STUDIO ===");
-            sb.AppendLine($"- Ngày hiện tại: {DateTime.Today:dd/MM/yyyy} ({DateTime.Today:yyyy-MM-dd})");
-            sb.AppendLine($"- Tên studio: {contact.StudioName} (thành lập năm 2019)");
-            sb.AppendLine($"- Địa chỉ: {contact.Address}");
-            sb.AppendLine($"- Hotline / Điện thoại: {contact.Phone}");
-            sb.AppendLine($"- Email công khai: {contact.Email}");
-            sb.AppendLine($"- Giờ mở cửa: {contact.Hours}");
-            sb.AppendLine($"- Khung giờ nhận chụp chính thức: {string.Join(", ", OfficialSlots)}");
-            sb.AppendLine("- Quy trình thanh toán: Đặt cọc 30% hoặc thanh toán 100% qua VietQR / ATM nội địa; 70% còn lại thanh toán sau buổi chụp.");
-            sb.AppendLine();
-
-            sb.AppendLine("=== DANH MỤC DỊCH VỤ (MongoDB: DanhMucDichVu) ===");
-            foreach (var c in snap.Categories)
-                sb.AppendLine($"- [ID {c.MaDanhMuc}] {c.TenDanhMuc}");
-            sb.AppendLine();
-
-            sb.AppendLine("=== DANH SÁCH GÓI DỊCH VỤ (MongoDB: DichVu + DacQuyen + DichVuBoSung + DanhGia) ===");
-            foreach (var s in snap.Services)
-            {
-                string catName = s.DanhMucDichVu != null ? s.DanhMucDichVu.TenDanhMuc : "Chưa phân loại";
-                sb.AppendLine($"* serviceId={s.MaDichVu}: {s.TenDichVu} | Danh mục: {catName} | Giá: {s.GiaTien.ToString("N0", ViCulture)} đ | Giới hạn ekip/khung giờ: {s.GioiHanTho}");
-                if (!string.IsNullOrWhiteSpace(s.MoTa))
-                    sb.AppendLine($"  Mô tả: {s.MoTa}");
-                if (s.DacQuyens != null && s.DacQuyens.Any())
-                    sb.AppendLine("  Đặc quyền: " + string.Join("; ", s.DacQuyens.Select(p => $"{p.TieuDe}: {p.NoiDung}")));
-                if (s.DichVuBoSungs != null && s.DichVuBoSungs.Any())
-                    sb.AppendLine("  Dịch vụ bổ sung: " + string.Join("; ", s.DichVuBoSungs.Select(a => $"{a.TenDVBS} (+{a.GiaTien.ToString("N0", ViCulture)} đ)")));
-                if (snap.ReviewCountByService.TryGetValue(s.MaDichVu, out int revCnt) && revCnt > 0)
-                    sb.AppendLine($"  Đánh giá: {snap.AvgRatingByService[s.MaDichVu]:F1}/5 sao ({revCnt} lượt)");
-            }
-            sb.AppendLine();
-
-            if (snap.Reviews.Any())
-                sb.AppendLine($"=== ĐÁNH GIÁ STUDIO: {snap.OverallAvgRating:F1}/5 sao ({snap.Reviews.Count} lượt) ===");
-
-            if (snap.Portfolios.Any())
-                sb.AppendLine("=== PORTFOLIO TIÊU BIỂU: " + string.Join(", ", snap.Portfolios.Take(10).Select(p => p.TieuDe).Where(t => !string.IsNullOrWhiteSpace(t))) + " ===");
-
-            if (queriedDate.HasValue)
-                sb.AppendLine("\n=== " + BuildDateAvailabilityText(db, snap, queriedDate.Value));
-
-            return sb.ToString();
-        }
-
-        public static async Task<ChatReplyResult> AskAsync(
+        public static Task<ChatReplyResult> AskAsync(
             MongoDBContext db,
             string userMessage,
             string previousInteractionId,
@@ -787,8 +280,73 @@ namespace HamaStudio.Helpers
             bool isLoggedIn,
             string uiLang)
         {
+            var state = new ChatAiState
+            {
+                Draft = currentDraft,
+                Status = (currentDraft != null && currentDraft.IsActive) ? "collecting" : "faq"
+            };
+            return AskWithContextAsync(db, userMessage, null, state, "web", isLoggedIn, uiLang);
+        }
+
+        public static async Task<ChatReplyResult> AskWithConversationAsync(
+            MongoDBContext db,
+            string userMessage,
+            ChatConversation conv,
+            bool isLoggedIn,
+            string uiLang,
+            ChatBookingDraft sessionFallbackDraft = null)
+        {
+            var history = ChatSessionStore.GetRecentHistoryForAi(conv, 16);
+            var aiState = CloneAiState(ChatSessionStore.GetAiState(conv));
+            if ((aiState.Draft == null || !aiState.Draft.IsActive) && sessionFallbackDraft != null && sessionFallbackDraft.IsActive)
+            {
+                aiState.Draft = CloneDraft(sessionFallbackDraft);
+                if (string.IsNullOrEmpty(aiState.Status) || aiState.Status == "faq")
+                    aiState.Status = "collecting";
+            }
+
+            string channel = !string.IsNullOrWhiteSpace(conv?.Channel) ? conv.Channel : "web";
+            var result = await AskWithContextAsync(db, userMessage, history, aiState, channel, isLoggedIn, uiLang);
+
+            if (conv != null && result.UpdatedState != null)
+            {
+                ChatSessionStore.SaveAiState(conv, result.UpdatedState);
+            }
+            return result;
+        }
+
+        private static async Task<ChatReplyResult> AskWithContextAsync(
+            MongoDBContext db,
+            string userMessage,
+            List<ChatMessageRecord> history,
+            ChatAiState aiState,
+            string channel,
+            bool isLoggedIn,
+            string uiLang)
+        {
             var snap = LoadSnapshot(db);
-            DateTime? queriedDate = TryExtractDate(userMessage);
+            var now = DateTime.Now;
+            var state = CloneAiState(aiState);
+            var parsedDate = ChatNlpParsers.TryExtractDateDetailed(userMessage, now.Date);
+
+            // Ảnh / nhãn dán trên Messenger: phản hồi lịch sự ngay
+            if (IsMediaOnlyMessage(userMessage))
+            {
+                return BuildMediaAckResult(state);
+            }
+
+            // Nếu đã hoàn tất 1 đơn trước đó và giờ quay lại FAQ/đặt mới -> chuyển trạng thái nhẹ nhàng
+            if (state.Status == "handed_off")
+            {
+                state.Status = (state.Draft != null && state.Draft.IsActive) ? "collecting" : "faq";
+            }
+
+            DateTime? availabilityDate = parsedDate.Date;
+            if (!availabilityDate.HasValue && !string.IsNullOrWhiteSpace(state.Draft?.NgayChup) &&
+                DateTime.TryParseExact(state.Draft.NgayChup, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime draftDt))
+            {
+                availabilityDate = draftDt;
+            }
 
             string apiKey = EnvConfig.Get("GEMINI_API_KEY", "GeminiApiKey");
             bool hasGeminiKey = !string.IsNullOrWhiteSpace(apiKey) &&
@@ -796,68 +354,162 @@ namespace HamaStudio.Helpers
 
             if (hasGeminiKey)
             {
-                string configuredModel = EnvConfig.Get("GEMINI_MODEL", "GeminiModel");
-                var candidateModels = new List<string>();
-                if (!string.IsNullOrWhiteSpace(configuredModel)) candidateModels.Add(configuredModel.Trim());
-                foreach (var fallback in new[] { "gemini-3.5-flash-lite", "gemini-flash-latest" })
-                {
-                    if (!candidateModels.Any(m => m.Equals(fallback, StringComparison.OrdinalIgnoreCase)))
-                        candidateModels.Add(fallback);
-                }
+                var candidateModels = ResolveGeminiModels();
+                string systemInstruction = BuildSystemInstruction(db, snap, availabilityDate, state, channel, uiLang, now);
 
-                string systemInstruction = BuildSystemInstruction(db, snap, queriedDate, currentDraft, uiLang);
-                ChatReplyResult geminiRes = null;
-
-                for (int i = 0; i < candidateModels.Count; i++)
+                foreach (var model in candidateModels)
                 {
-                    string prevForTry = (i == 0) ? previousInteractionId : null;
-                    geminiRes = await TryCallGeminiInteractionsAsync(db, snap, apiKey, candidateModels[i], systemInstruction, userMessage, prevForTry, isLoggedIn);
-                    if (geminiRes != null) break;
-                }
+                    var geminiRes = await TryCallGeminiStructuredAsync(
+                        db, snap, apiKey, model, systemInstruction, history, userMessage, state, channel, isLoggedIn, now);
 
-                if (geminiRes != null)
-                {
-                    if (geminiRes.BookingProposal == null)
-                        AttachRelevantLinks(geminiRes, userMessage, snap);
-                    return geminiRes;
+                    if (geminiRes != null)
+                    {
+                        if (geminiRes.BookingProposal == null)
+                            AttachRelevantLinks(geminiRes, userMessage, snap, state);
+                        return geminiRes;
+                    }
                 }
             }
 
-            return AnswerWithLocalNlp(db, snap, userMessage, queriedDate, currentDraft, isLoggedIn);
+            return AnswerWithSmartEngine(db, snap, userMessage, parsedDate, history, state, channel, isLoggedIn, now);
         }
 
-        private static async Task<ChatReplyResult> TryCallGeminiInteractionsAsync(
+        private static List<string> ResolveGeminiModels()
+        {
+            var models = new List<string>();
+            string configured = EnvConfig.Get("GEMINI_MODEL", "GeminiModel");
+            if (!string.IsNullOrWhiteSpace(configured))
+                models.Add(configured.Trim());
+
+            foreach (var m in new[] { "gemini-3-flash-preview", "gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite-preview" })
+            {
+                if (!models.Any(x => x.Equals(m, StringComparison.OrdinalIgnoreCase)))
+                    models.Add(m);
+            }
+            return models;
+        }
+
+        private static string BuildSystemInstruction(
+            MongoDBContext db,
+            StudioSnapshot snap,
+            DateTime? availabilityDate,
+            ChatAiState state,
+            string channel,
+            string uiLang,
+            DateTime now)
+        {
+            var contact = GetPublicContactInfo();
+            var sb = new StringBuilder();
+
+            sb.AppendLine("Bạn là Trợ lý AI chính thức của Hama Studio (studio chụp ảnh nghệ thuật tại Đà Nẵng) trên Web và Facebook Messenger.");
+            sb.AppendLine("Nhiệm vụ: đọc tin nhắn MỚI NHẤT của khách cùng lịch sử hội thoại và trả về JSON phân tích có cấu trúc.");
+            sb.AppendLine();
+            sb.AppendLine("QUY TẮC BẮT BUỘC (THEO CHUẨN GODINE):");
+            sb.AppendLine("1. Chỉ trả lời dựa trên DỮ LIỆU DATABASE HAMA STUDIO bên dưới. KHÔNG bịa gói chụp, giá, đặc quyền, ưu đãi hoặc chính sách không có.");
+            sb.AppendLine("2. KHÔNG BAO GIỜ nói 'đặt lịch thành công' / 'đã xác nhận đặt lịch'. Chỉ hệ thống hoặc nhân viên mới xác nhận cuối cùng.");
+            sb.AppendLine("3. Trả lời bằng tiếng Việt thân thiện, xưng 'em', gọi 'anh/chị' (hoặc ngôn ngữ khách dùng; ưu tiên: " + (string.IsNullOrEmpty(uiLang) ? "vi" : uiLang) + "), ngắn gọn, đúng trọng tâm.");
+            sb.AppendLine("4. Nếu khách hỏi ngoài phạm vi database (giảm giá riêng, hợp tác, tuyển dụng, concept chưa có bảng giá, câu hỏi không liên quan studio) HOẶC phàn nàn / xin gặp nhân viên -> đặt handoff_needed=true (intent='request_staff' hoặc 'out_of_scope').");
+            sb.AppendLine("5. PHÂN BIỆT HỎI TRA CỨU vs ĐẶT LỊCH: Khách hỏi bảng giá, so sánh gói, ngân sách ('dưới 3 triệu'), lịch trống ('ngày mai còn gói nào?'), dịch vụ bổ sung -> intent='faq', KHÔNG tự coi câu hỏi là địa chỉ hoặc bắt đầu đặt lịch.");
+            sb.AppendLine("6. ĐẶT LỊCH & CHEN NGANG FAQ: Khi đang ở trạng thái 'collecting' mà khách hỏi chen ngang FAQ -> vẫn giữ slot đã thu thập, trả lời FAQ rõ ràng rồi nhắc ngắn thông tin còn thiếu.");
+            sb.AppendLine("7. XÁC NHẬN: Chỉ khi status='awaiting_confirmation' và khách nói đồng ý ('đúng rồi', 'ok', 'chốt', 'vâng') -> confirmation='yes'; muốn sửa -> confirmation='correction'; sai -> confirmation='no'. Trạng thái khác -> confirmation='none'.");
+            sb.AppendLine("8. TRÍCH XUẤT ĐỦ 6 THÔNG TIN ĐẶT LỊCH: Trích thông tin khách cung cấp hoặc sửa trong lượt mới nhất:");
+            sb.AppendLine("   - service_id: số nguyên MaDichVu đúng trong danh sách bên dưới (null nếu chưa rõ).");
+            sb.AppendLine("   - date: định dạng yyyy-MM-dd dựa vào LỊCH 14 NGÀY TỚI bên dưới (nếu khách nói ngày không tồn tại như 30/02 -> giữ nguyên '30/02' để code kiểm tra).");
+            sb.AppendLine("   - slot: CHỈ chọn trong 5 khung giờ chính thức (08:00, 10:00, 14:00, 16:00, 19:00) gần nhất.");
+            sb.AppendLine("   - address: địa chỉ khách cung cấp, hoặc '" + StudioAddressFull + "' nếu khách nói chụp tại studio.");
+            sb.AppendLine("   - customer_name: họ tên người đặt lịch (KHÔNG tự lấy 'Hama Studio' hay địa chỉ studio).");
+            sb.AppendLine("   - customer_phone: số điện thoại liên hệ của khách đúng như khách nhập (KHÔNG lấy hotline studio +84 336 486 377).");
+            sb.AppendLine("   LƯU Ý ĐẶT LỊCH: Khi khách muốn đặt lịch mà còn thiếu bất kỳ mục nào trong phần CÒN THIẾU bên dưới (đặc biệt là họ tên, số điện thoại người đặt), hãy hỏi ngắn gọn 1–2 mục còn thiếu trong `reply` và KHÔNG nói đã hoàn tất đặt lịch.");
+            sb.AppendLine();
+            sb.AppendLine("ĐỊNH DẠNG JSON BẮT BUỘC TRẢ VỀ:");
+            sb.AppendLine("{\"intent\":\"faq|booking_new|booking_modify|booking_cancel|smalltalk|request_staff|out_of_scope\",\"service_id\":null,\"date\":null,\"slot\":null,\"address\":null,\"customer_name\":null,\"customer_phone\":null,\"confirmation\":\"none|yes|no|correction\",\"handoff_needed\":false,\"handoff_reason\":null,\"answer_in_profile\":true,\"reply\":\"...\",\"follow_up_suggestions\":[\"...\"]}");
+            sb.AppendLine();
+
+            sb.AppendLine("=== DỮ LIỆU HAMA STUDIO (DATABASE) ===");
+            sb.AppendLine($"- Studio: {contact.StudioName} (từ 2019) | Địa chỉ: {contact.Address}");
+            sb.AppendLine($"- Hotline: {contact.Phone} | Email: {contact.Email} | Giờ mở cửa: {contact.Hours}");
+            sb.AppendLine($"- Khung giờ nhận chụp chính thức: {string.Join(", ", OfficialSlots)}");
+            sb.AppendLine("- Thanh toán & Cọc: Đặt cọc 30% hoặc thanh toán 100% qua VietQR / ATM nội địa; 70% còn lại thanh toán sau buổi chụp. Đơn 'Chờ xác nhận' có thể hủy trong mục Lịch đã đặt.");
+            sb.AppendLine();
+
+            sb.AppendLine("=== DANH MỤC & GÓI DỊCH VỤ ===");
+            foreach (var s in snap.Services)
+            {
+                string catName = s.DanhMucDichVu != null ? s.DanhMucDichVu.TenDanhMuc : "Khác";
+                sb.AppendLine($"* serviceId={s.MaDichVu} | {s.TenDichVu} | Danh mục: {catName} | Giá: {s.GiaTien.ToString("N0", ViCulture)} đ | Giới hạn ekip/ca: {s.GioiHanTho}");
+                if (!string.IsNullOrWhiteSpace(s.MoTa)) sb.AppendLine($"  Mô tả: {s.MoTa}");
+                if (s.DacQuyens != null && s.DacQuyens.Any())
+                    sb.AppendLine("  Đặc quyền: " + string.Join("; ", s.DacQuyens.Select(p => $"{p.TieuDe}: {p.NoiDung}")));
+                if (s.DichVuBoSungs != null && s.DichVuBoSungs.Any())
+                    sb.AppendLine("  Dịch vụ bổ sung: " + string.Join("; ", s.DichVuBoSungs.Select(a => $"{a.TenDVBS} (+{a.GiaTien.ToString("N0", ViCulture)} đ)")));
+                if (snap.ReviewCountByService.TryGetValue(s.MaDichVu, out int revCnt) && revCnt > 0)
+                    sb.AppendLine($"  Đánh giá: {snap.AvgRatingByService[s.MaDichVu]:F1}/5 ({revCnt} lượt)");
+            }
+            if (snap.Reviews.Any())
+                sb.AppendLine($"- Đánh giá chung: {snap.OverallAvgRating:F1}/5 sao ({snap.Reviews.Count} lượt)");
+            if (snap.Portfolios.Any())
+                sb.AppendLine("- Portfolio tiêu biểu: " + string.Join(", ", snap.Portfolios.Take(10).Select(p => p.TieuDe).Where(t => !string.IsNullOrWhiteSpace(t))));
+            sb.AppendLine();
+
+            sb.AppendLine($"=== NGỮ CẢNH LƯỢT HIỆN TẠI ({now:yyyy-MM-dd HH:mm}, {ChatNlpParsers.FoldDayLabel(now)}) ===");
+            sb.AppendLine($"Kênh: {channel}");
+            sb.AppendLine("LỊCH 14 NGÀY TỚI:");
+            sb.AppendLine(ChatNlpParsers.BuildCalendarBlock(now.Date, 14));
+            sb.AppendLine();
+            sb.AppendLine($"TRẠNG THÁI HỘI THOẠI: {state.Status}");
+            sb.AppendLine($"BẢN NHÁP ĐẶT LỊCH: serviceId={(state.Draft?.MaDichVu?.ToString() ?? "null")}, date={state.Draft?.NgayChup ?? "null"}, slot={state.Draft?.KhungGio ?? "null"}, address={state.Draft?.DiaDiem ?? "null"}, customer_name={state.Draft?.TenKhach ?? "null"}, customer_phone={state.Draft?.SoDienThoai ?? "null"}");
+            var missingNames = GetMissingFieldLabelsPlain(state.Draft);
+            sb.AppendLine("CÒN THIẾU: " + (missingNames.Any() ? string.Join(", ", missingNames) : "không"));
+            if (state.LastDiscussedServiceIds != null && state.LastDiscussedServiceIds.Any())
+                sb.AppendLine("GÓI ĐANG TRAO ĐỔI GẦN ĐÂY (serviceId): " + string.Join(", ", state.LastDiscussedServiceIds));
+
+            if (availabilityDate.HasValue)
+            {
+                sb.AppendLine();
+                sb.AppendLine("=== LỊCH TRỐNG THỰC TẾ TRONG MONGODB ===");
+                sb.AppendLine(BuildDateAvailabilityText(db, snap, availabilityDate.Value, null, now));
+            }
+
+            return sb.ToString();
+        }
+
+        private static async Task<ChatReplyResult> TryCallGeminiStructuredAsync(
             MongoDBContext db,
             StudioSnapshot snap,
             string apiKey,
             string model,
             string systemInstruction,
+            List<ChatMessageRecord> history,
             string userMessage,
-            string previousInteractionId,
-            bool isLoggedIn)
+            ChatAiState state,
+            string channel,
+            bool isLoggedIn,
+            DateTime now)
         {
             try
             {
                 ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls;
 
+                var contents = BuildGeminiContents(history, userMessage);
                 var payload = new JObject
                 {
-                    ["model"] = model,
-                    ["system_instruction"] = systemInstruction,
-                    ["input"] = userMessage,
-                    ["generation_config"] = new JObject
+                    ["systemInstruction"] = new JObject
                     {
-                        ["max_output_tokens"] = 750
+                        ["parts"] = new JArray { new JObject { ["text"] = systemInstruction } }
+                    },
+                    ["contents"] = contents,
+                    ["generationConfig"] = new JObject
+                    {
+                        ["temperature"] = 0.25,
+                        ["maxOutputTokens"] = 900,
+                        ["responseMimeType"] = "application/json"
                     }
                 };
 
-                if (!string.IsNullOrWhiteSpace(previousInteractionId))
-                    payload["previous_interaction_id"] = previousInteractionId;
-
-                using (var req = new HttpRequestMessage(HttpMethod.Post, "https://generativelanguage.googleapis.com/v1beta/interactions"))
+                string endpoint = $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(model)}:generateContent";
+                using (var req = new HttpRequestMessage(HttpMethod.Post, endpoint))
                 {
                     req.Headers.Add("x-goog-api-key", apiKey);
-                    req.Headers.Add("Api-Revision", "2026-05-20");
                     req.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
 
                     var resp = await _http.SendAsync(req);
@@ -870,115 +522,389 @@ namespace HamaStudio.Helpers
                     }
 
                     var json = JObject.Parse(body);
-                    string newId = json["id"]?.ToString();
-                    var textBuilder = new StringBuilder();
+                    string rawText = json["candidates"]?[0]?["content"]?["parts"]?[0]?["text"]?.ToString();
+                    if (string.IsNullOrWhiteSpace(rawText)) return null;
 
-                    var steps = json["steps"] as JArray;
-                    if (steps != null)
-                    {
-                        foreach (var step in steps)
-                        {
-                            if ((step["type"]?.ToString() ?? "") == "model_output")
-                            {
-                                var contents = step["content"] as JArray;
-                                if (contents != null)
-                                {
-                                    foreach (var item in contents)
-                                    {
-                                        if ((item["type"]?.ToString() ?? "") == "text")
-                                        {
-                                            string t = item["text"]?.ToString();
-                                            if (!string.IsNullOrEmpty(t))
-                                                textBuilder.Append(t);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    string rawText = textBuilder.ToString().Trim();
-                    if (string.IsNullOrEmpty(rawText))
+                    var analysis = ParseGeminiAnalysis(rawText);
+                    if (analysis == null || string.IsNullOrWhiteSpace(analysis.Reply))
                         return null;
 
-                    bool needsAdmin = rawText.IndexOf(ContactMarker, StringComparison.OrdinalIgnoreCase) >= 0;
-                    string cleanReply = Regex.Replace(rawText, @"\[\[CONTACT_ADMIN\]\]", "", RegexOptions.IgnoreCase).Trim();
-
-                    var result = new ChatReplyResult
-                    {
-                        Reply = cleanReply,
-                        PoweredBy = "gemini",
-                        NeedsAdminContact = needsAdmin,
-                        NewInteractionId = newId,
-                        ContactInfo = needsAdmin ? GetPublicContactInfo() : null
-                    };
-
-                    // Parse structured [[BOOKING_DRAFT:{...}]] nếu Gemini đã thu thập đủ 4 thông tin
-                    var draftMatch = Regex.Match(cleanReply, @"\[\[BOOKING_DRAFT:(\{.*?\})\]\]", RegexOptions.Singleline | RegexOptions.IgnoreCase);
-                    if (draftMatch.Success)
-                    {
-                        result.Reply = cleanReply.Replace(draftMatch.Value, "").Trim();
-                        try
-                        {
-                            var bJson = JObject.Parse(draftMatch.Groups[1].Value);
-                            int svcId = bJson["serviceId"]?.Value<int>() ?? 0;
-                            string dateStr = bJson["date"]?.ToString() ?? "";
-                            string slotStr = bJson["slot"]?.ToString() ?? "";
-                            string addrStr = bJson["address"]?.ToString() ?? "";
-
-                            var svc = snap.Services.FirstOrDefault(s => s.MaDichVu == svcId);
-                            if (svc != null &&
-                                DateTime.TryParseExact(dateStr, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime dt) &&
-                                dt.Date >= DateTime.Today &&
-                                !string.IsNullOrWhiteSpace(addrStr))
-                            {
-                                var proposal = BuildBookingProposal(db, svc, dt, slotStr, addrStr, isLoggedIn);
-                                result.BookingProposal = proposal;
-                                result.UpdatedDraft = new ChatBookingDraft
-                                {
-                                    MaDichVu = svc.MaDichVu,
-                                    NgayChup = proposal.NgayChup,
-                                    KhungGio = proposal.KhungGio,
-                                    DiaDiem = proposal.DiaDiem,
-                                    IsActive = true
-                                };
-
-                                if (!proposal.IsSlotAvailable)
-                                {
-                                    result.Reply += $"\n⚠️ Rất tiếc khung giờ **{proposal.KhungGio}** ngày **{proposal.NgayChupDisplay}** của gói **{svc.TenDichVu}** hiện đã kín lịch ({proposal.BookedCount}/{proposal.MaxSlots} ekip).";
-                                    if (proposal.AlternativeSlots.Any())
-                                    {
-                                        result.Reply += " Bạn có thể chọn khung giờ còn trống khác bên dưới!";
-                                        foreach (var alt in proposal.AlternativeSlots)
-                                            result.FollowUpSuggestions.Add($"Đổi sang khung giờ {alt}");
-                                    }
-                                }
-                            }
-                        }
-                        catch { }
-                    }
-
-                    return result;
+                    return ApplyGeminiOutcomePolicy(db, snap, analysis, userMessage, state, channel, isLoggedIn, now);
                 }
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine("Gemini call exception: " + ex.Message);
+                System.Diagnostics.Debug.WriteLine("Gemini generateContent exception: " + ex.Message);
                 return null;
             }
         }
 
-        private static void AttachRelevantLinks(ChatReplyResult res, string userMessage, StudioSnapshot snap)
+        private static JArray BuildGeminiContents(List<ChatMessageRecord> history, string currentUserMessage)
         {
-            string combined = NormalizeText(userMessage + " " + res.Reply);
+            var turns = new List<Tuple<string, string>>();
+            if (history != null && history.Any())
+            {
+                // Bỏ qua tin nhắn cuối cùng nếu trùng với userMessage vừa lưu vào DB trước khi gọi AI
+                int limit = history.Count;
+                if (limit > 0 && history[limit - 1].Sender == "user" &&
+                    string.Equals((history[limit - 1].Text ?? "").Trim(), (currentUserMessage ?? "").Trim(), StringComparison.Ordinal))
+                {
+                    limit--;
+                }
+
+                for (int i = 0; i < limit; i++)
+                {
+                    var m = history[i];
+                    if (string.IsNullOrWhiteSpace(m.Text)) continue;
+                    string role = m.Sender == "user" ? "user" : "model";
+                    string text = m.Sender == "admin" ? ("[Nhân viên]: " + m.Text) : m.Text;
+                    AddOrMergeTurn(turns, role, text);
+                }
+            }
+
+            AddOrMergeTurn(turns, "user", currentUserMessage);
+
+            var arr = new JArray();
+            foreach (var t in turns)
+            {
+                arr.Add(new JObject
+                {
+                    ["role"] = t.Item1,
+                    ["parts"] = new JArray { new JObject { ["text"] = t.Item2 } }
+                });
+            }
+            return arr;
+        }
+
+        private static void AddOrMergeTurn(List<Tuple<string, string>> turns, string role, string text)
+        {
+            if (turns.Count > 0 && turns[turns.Count - 1].Item1 == role)
+            {
+                int idx = turns.Count - 1;
+                turns[idx] = Tuple.Create(role, turns[idx].Item2 + "\n" + text);
+            }
+            else
+            {
+                turns.Add(Tuple.Create(role, text));
+            }
+        }
+
+        private static GeminiTurnAnalysis ParseGeminiAnalysis(string rawText)
+        {
+            string cleaned = rawText.Trim();
+            cleaned = Regex.Replace(cleaned, @"^```(?:json)?\s*|\s*```$", "", RegexOptions.IgnoreCase).Trim();
+            try
+            {
+                var obj = JObject.Parse(cleaned);
+                var a = new GeminiTurnAnalysis
+                {
+                    Intent = obj["intent"]?.ToString() ?? "faq",
+                    ServiceId = obj["service_id"]?.Type == JTokenType.Integer ? obj["service_id"].Value<int>() : (int?)null,
+                    Date = obj["date"]?.ToString(),
+                    Slot = obj["slot"]?.ToString(),
+                    Address = obj["address"]?.ToString(),
+                    CustomerName = obj["customer_name"]?.ToString(),
+                    CustomerPhone = obj["customer_phone"]?.ToString(),
+                    Confirmation = obj["confirmation"]?.ToString() ?? "none",
+                    HandoffNeeded = obj["handoff_needed"]?.Value<bool>() ?? false,
+                    HandoffReason = obj["handoff_reason"]?.ToString(),
+                    AnswerInProfile = obj["answer_in_profile"]?.Value<bool>() ?? true,
+                    Reply = obj["reply"]?.ToString() ?? ""
+                };
+                if (obj["follow_up_suggestions"] is JArray sugArr)
+                {
+                    foreach (var s in sugArr)
+                    {
+                        string val = s?.ToString();
+                        if (!string.IsNullOrWhiteSpace(val)) a.FollowUpSuggestions.Add(val.Trim());
+                    }
+                }
+                return a;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static ChatReplyResult ApplyGeminiOutcomePolicy(
+            MongoDBContext db,
+            StudioSnapshot snap,
+            GeminiTurnAnalysis a,
+            string userMessage,
+            ChatAiState state,
+            string channel,
+            bool isLoggedIn,
+            DateTime now)
+        {
+            string reply = a.Reply.Trim();
+            if (ChatNlpParsers.ContainsForbiddenBookingClaim(reply))
+            {
+                reply = SafeOverrideText;
+            }
+
+            var result = new ChatReplyResult
+            {
+                Reply = reply,
+                PoweredBy = "gemini",
+                NeedsAdminContact = a.HandoffNeeded || a.Intent == "request_staff" || a.Intent == "out_of_scope" || !a.AnswerInProfile,
+                FollowUpSuggestions = a.FollowUpSuggestions.Take(3).ToList()
+            };
+
+            if (result.NeedsAdminContact)
+            {
+                result.ContactInfo = GetPublicContactInfo();
+            }
+
+            // Hủy đặt lịch
+            if (a.Intent == "booking_cancel")
+            {
+                state.Draft = new ChatBookingDraft { IsActive = false };
+                state.Status = "faq";
+                result.UpdatedDraft = state.Draft;
+                result.UpdatedState = state;
+                return result;
+            }
+
+            // Cập nhật dịch vụ đang quan tâm vào state
+            var discussed = FindMatchingServices(ChatNlpParsers.NormalizeWithAbbreviations(userMessage), snap);
+            if (a.ServiceId.HasValue && snap.Services.Any(s => s.MaDichVu == a.ServiceId.Value))
+            {
+                state.LastDiscussedServiceIds = new List<int> { a.ServiceId.Value };
+            }
+            else if (discussed.Any())
+            {
+                state.LastDiscussedServiceIds = discussed.Take(3).Select(s => s.MaDichVu).ToList();
+            }
+
+            bool wasAwaiting = state.Status == "awaiting_confirmation" && IsDraftComplete(state.Draft);
+            if (wasAwaiting && (a.Confirmation == "yes" || ChatNlpParsers.IsExplicitConfirmation(userMessage)))
+            {
+                var confirmRes = HandleExplicitConfirmation(db, snap, state, channel, isLoggedIn, "gemini");
+                return confirmRes;
+            }
+
+            // Hợp nhất slot từ LLM vào Draft & validate chặt chẽ theo GoDine
+            var draft = (state.Draft != null && state.Draft.IsActive) ? CloneDraft(state.Draft) : new ChatBookingDraft { IsActive = false };
+            string msgPhoneErr, msgPhoneBad;
+            string msgPhone = ChatNlpParsers.TryExtractCustomerPhone(userMessage, draft.IsActive && string.IsNullOrEmpty(draft.SoDienThoai), out msgPhoneErr, out msgPhoneBad);
+            string msgNameErr, msgNameBad;
+            string msgName = ChatNlpParsers.TryExtractCustomerName(userMessage, draft.IsActive && string.IsNullOrEmpty(draft.TenKhach), out msgNameErr, out msgNameBad);
+
+            bool hasBookingSlot = a.ServiceId.HasValue
+                || !string.IsNullOrWhiteSpace(a.Date)
+                || !string.IsNullOrWhiteSpace(a.Slot)
+                || !string.IsNullOrWhiteSpace(a.Address)
+                || !string.IsNullOrWhiteSpace(a.CustomerName)
+                || !string.IsNullOrWhiteSpace(a.CustomerPhone)
+                || msgPhone != null || msgPhoneErr != null || msgName != null;
+
+            if (a.Intent == "booking_new" || a.Intent == "booking_modify" || draft.IsActive || hasBookingSlot)
+            {
+                if (a.ServiceId.HasValue && snap.Services.Any(s => s.MaDichVu == a.ServiceId.Value))
+                {
+                    draft.MaDichVu = a.ServiceId.Value;
+                    draft.IsActive = true;
+                }
+
+                if (!string.IsNullOrWhiteSpace(a.Date))
+                {
+                    var pd = ChatNlpParsers.TryExtractDateDetailed(a.Date, now.Date);
+                    if (pd.ErrorCode == "date_unparseable")
+                    {
+                        result.Reply = $"Dạ ngày **{pd.InvalidRawDate ?? a.Date}** không tồn tại trên lịch ạ. Anh/chị kiểm tra lại giúp em ngày hợp lệ (vd 25/12) nhé!";
+                        draft.IsActive = true;
+                        state.Draft = draft;
+                        state.Status = "collecting";
+                        result.UpdatedDraft = draft;
+                        result.UpdatedState = state;
+                        return result;
+                    }
+                    if (pd.Date.HasValue)
+                    {
+                        if (pd.Date.Value.Date < now.Date)
+                        {
+                            result.Reply = $"Dạ ngày **{pd.Date.Value:dd/MM/yyyy}** đã qua rồi ạ. Anh/chị chọn giúp em ngày từ hôm nay (**{now:dd/MM/yyyy}**) trở đi nhé!";
+                            draft.IsActive = true;
+                            state.Draft = draft;
+                            state.Status = "collecting";
+                            result.UpdatedDraft = draft;
+                            result.UpdatedState = state;
+                            return result;
+                        }
+                        draft.NgayChup = pd.Date.Value.ToString("yyyy-MM-dd");
+                        state.LastDiscussedDate = draft.NgayChup;
+                        draft.IsActive = true;
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(a.Slot))
+                {
+                    string parsedSlot = OfficialSlots.Contains(a.Slot.Trim())
+                        ? a.Slot.Trim()
+                        : ChatNlpParsers.TryExtractTimeSlot(a.Slot, out _);
+                    if (!string.IsNullOrEmpty(parsedSlot))
+                    {
+                        draft.KhungGio = parsedSlot;
+                        draft.IsActive = true;
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(a.Address))
+                {
+                    draft.DiaDiem = a.Address.Trim();
+                    draft.IsActive = true;
+                }
+
+                string candidateName = !string.IsNullOrWhiteSpace(a.CustomerName) ? a.CustomerName.Trim() : msgName;
+                if (!string.IsNullOrWhiteSpace(candidateName))
+                {
+                    if (ChatNlpParsers.IsValidCustomerName(candidateName))
+                    {
+                        draft.TenKhach = candidateName;
+                        draft.IsActive = true;
+                    }
+                    else
+                    {
+                        draft.IsActive = true;
+                        state.Draft = draft;
+                        state.Status = "collecting";
+                        result.UpdatedDraft = draft;
+                        result.UpdatedState = state;
+                        result.Reply = "Dạ họ tên người đặt chưa hợp lệ ạ, anh/chị cho em xin lại họ tên đầy đủ của mình nhé!";
+                        return result;
+                    }
+                }
+
+                string candidatePhone = !string.IsNullOrWhiteSpace(a.CustomerPhone) ? a.CustomerPhone.Trim() : msgPhone;
+                if (!string.IsNullOrWhiteSpace(candidatePhone) || msgPhoneErr != null)
+                {
+                    string rawPhoneCheck = candidatePhone ?? msgPhoneBad;
+                    string normPhone = ChatNlpParsers.NormalizeVnMobile(rawPhoneCheck);
+                    if (normPhone == null || msgPhoneErr == "phone_invalid")
+                    {
+                        draft.IsActive = true;
+                        state.Draft = draft;
+                        state.Status = "collecting";
+                        result.UpdatedDraft = draft;
+                        result.UpdatedState = state;
+                        result.Reply = $"Dạ số điện thoại **{rawPhoneCheck}** chưa đúng định dạng di động Việt Nam (10 số, vd 0901234567) ạ. Anh/chị kiểm tra lại giúp em nhé!";
+                        return result;
+                    }
+                    if (ChatNlpParsers.MatchesStudioPhone(normPhone) || msgPhoneErr == "phone_matches_studio")
+                    {
+                        draft.IsActive = true;
+                        state.Draft = draft;
+                        state.Status = "collecting";
+                        result.UpdatedDraft = draft;
+                        result.UpdatedState = state;
+                        result.Reply = "Dạ số này là số hotline của Hama Studio ạ. Anh/chị cho em xin số điện thoại cá nhân của mình để studio liên hệ xác nhận nhé!";
+                        return result;
+                    }
+                    draft.SoDienThoai = normPhone;
+                    draft.IsActive = true;
+                }
+
+                // Kiểm tra giờ quá khứ nếu chọn hôm nay
+                if (!string.IsNullOrEmpty(draft.NgayChup) && !string.IsNullOrEmpty(draft.KhungGio) &&
+                    DateTime.TryParseExact(draft.NgayChup, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime parsedDt) &&
+                    ChatNlpParsers.IsSlotInPast(parsedDt, draft.KhungGio, now))
+                {
+                    string remaining = string.Join(", ", OfficialSlots.Where(s => !ChatNlpParsers.IsSlotInPast(parsedDt, s, now)));
+                    draft.KhungGio = null;
+                    state.Draft = draft;
+                    state.Status = "collecting";
+                    result.UpdatedDraft = draft;
+                    result.UpdatedState = state;
+                    result.Reply = !string.IsNullOrEmpty(remaining)
+                        ? $"Dạ khung giờ đó hôm nay đã qua rồi ạ. Hôm nay còn các khung giờ: **{remaining}** hoặc anh/chị chọn sang ngày mai nhé!"
+                        : $"Dạ các khung giờ chụp hôm nay ({now:dd/MM}) đều đã qua rồi ạ. Anh/chị chọn sang ngày mai hoặc ngày khác giúp em nhé!";
+                    return result;
+                }
+
+                if (draft.IsActive)
+                {
+                    state.Draft = draft;
+                    result.UpdatedDraft = draft;
+                }
+
+                if (IsDraftComplete(draft))
+                {
+                    var svc = snap.Services.FirstOrDefault(s => s.MaDichVu == draft.MaDichVu.Value);
+                    if (svc != null && DateTime.TryParseExact(draft.NgayChup, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime dt))
+                    {
+                        var proposal = BuildBookingProposal(db, svc, dt, draft.KhungGio, draft.DiaDiem, isLoggedIn, draft.TenKhach, draft.SoDienThoai);
+                        result.BookingProposal = proposal;
+                        state.Status = proposal.IsSlotAvailable ? "awaiting_confirmation" : "collecting";
+
+                        if (!proposal.IsSlotAvailable)
+                        {
+                            result.Reply += $"\n⚠️ Rất tiếc khung giờ **{proposal.KhungGio}** ngày **{proposal.NgayChupDisplay}** của gói **{svc.TenDichVu}** hiện đã kín lịch ({proposal.BookedCount}/{proposal.MaxSlots} ekip).";
+                            if (proposal.AlternativeSlots.Any())
+                            {
+                                result.FollowUpSuggestions.Clear();
+                                foreach (var alt in proposal.AlternativeSlots)
+                                    result.FollowUpSuggestions.Add($"Đổi sang khung giờ {alt}");
+                            }
+                        }
+                        else if (channel == "facebook")
+                        {
+                            result.Reply = BuildMessengerProposalSummary(proposal, null);
+                        }
+                    }
+                }
+                else if (draft.IsActive)
+                {
+                    state.Status = "collecting";
+                    // Đảm bảo AI không quên hỏi họ tên / SĐT nếu còn thiếu
+                    string normReply = ChatNlpParsers.NormalizeWithAbbreviations(result.Reply);
+                    var needContact = new List<string>();
+                    if (string.IsNullOrEmpty(draft.TenKhach) && !ChatNlpParsers.ContainsAny(normReply, "ho ten", "ten nguoi dat", "ten anh", "ten chi", "ten cua"))
+                        needContact.Add("**họ tên người đặt**");
+                    if (string.IsNullOrEmpty(draft.SoDienThoai) && !ChatNlpParsers.ContainsAny(normReply, "so dien thoai", "dien thoai", "lien he"))
+                        needContact.Add("**số điện thoại liên hệ**");
+                    if (needContact.Any() && a.Intent != "faq")
+                    {
+                        result.Reply += "\nAnh/chị cho em xin thêm " + string.Join(" và ", needContact) + " để hoàn tất phiếu lịch dự kiến nhé!";
+                    }
+                }
+            }
+
+            result.UpdatedState = state;
+            return result;
+        }
+
+        private static bool IsMediaOnlyMessage(string userMessage)
+        {
+            return string.Equals((userMessage ?? "").Trim(), "[Khách hàng đã gửi hình ảnh/nhãn dán trên Facebook Messenger]", StringComparison.Ordinal);
+        }
+
+        private static ChatReplyResult BuildMediaAckResult(ChatAiState state)
+        {
+            var res = new ChatReplyResult
+            {
+                PoweredBy = "local-nlp",
+                UpdatedState = state,
+                UpdatedDraft = state?.Draft,
+                Reply = "Dạ em đã nhận được hình ảnh/nhãn dán của anh/chị ạ! Anh/chị cần tư vấn concept chụp giống mẫu này, hỏi bảng giá hay đặt lịch chụp cứ nhắn cho em nhé."
+            };
+            res.FollowUpSuggestions.Add("Bảng giá các gói chụp hiện có?");
+            res.FollowUpSuggestions.Add("Tư vấn concept riêng với nhân viên");
+            return res;
+        }
+
+        private static void AttachRelevantLinks(ChatReplyResult res, string userMessage, StudioSnapshot snap, ChatAiState state)
+        {
+            string combined = ChatNlpParsers.NormalizeWithAbbreviations(userMessage + " " + res.Reply);
             var matched = FindMatchingServices(combined, snap);
+            if (!matched.Any() && state?.LastDiscussedServiceIds != null && state.LastDiscussedServiceIds.Any())
+            {
+                matched = snap.Services.Where(s => state.LastDiscussedServiceIds.Contains(s.MaDichVu)).ToList();
+            }
+
             foreach (var svc in matched.Take(2))
             {
-                res.QuickLinks.Add(new ChatQuickLink
-                {
-                    Label = "Xem gói " + svc.TenDichVu,
-                    Url = "/Home/ServiceDetail/" + svc.MaDichVu
-                });
+                res.QuickLinks.Add(new ChatQuickLink { Label = "Xem gói " + svc.TenDichVu, Url = "/Home/ServiceDetail/" + svc.MaDichVu });
             }
 
             if (combined.Contains("dat lich") || combined.Contains("book") || matched.Any())
@@ -993,119 +919,350 @@ namespace HamaStudio.Helpers
 
             if (res.NeedsAdminContact)
             {
-                res.QuickLinks.Add(new ChatQuickLink { Label = "Gửi yêu cầu cho Admin", Url = "/Home/About#contact-section" });
+                res.QuickLinks.Add(new ChatQuickLink { Label = "Gửi yêu cầu cho nhân viên", Url = "/Home/About#contact-section" });
             }
         }
 
         // =========================================================================
-        // BỘ PHÂN TÍCH NGÔN NGỮ TỰ NHIÊN DỰ PHÒNG (HỖ TRỢ ĐẦY ĐỦ AI ĐẶT LỊCH)
+        // BỘ XỬ LÝ THÔNG MINH NỘI BỘ (THEO KIẾN TRÚC GODINE + NGỮ CẢNH HỘI THOẠI)
         // =========================================================================
-        private static ChatReplyResult AnswerWithLocalNlp(
+        private static ChatReplyResult AnswerWithSmartEngine(
             MongoDBContext db,
             StudioSnapshot snap,
             string userMessage,
-            DateTime? queriedDate,
-            ChatBookingDraft existingDraft,
-            bool isLoggedIn)
+            ParsedDateResult parsedDate,
+            List<ChatMessageRecord> history,
+            ChatAiState state,
+            string channel,
+            bool isLoggedIn,
+            DateTime now)
         {
-            string norm = NormalizeText(userMessage);
-            var res = new ChatReplyResult { PoweredBy = "local-nlp" };
+            string norm = ChatNlpParsers.NormalizeWithAbbreviations(userMessage);
+            var existingDraft = state.Draft;
+            var res = new ChatReplyResult { PoweredBy = "local-nlp", UpdatedState = state };
 
-            // 0. Nếu khách muốn hủy bản nháp đặt lịch đang điền dở
-            if (existingDraft != null && existingDraft.IsActive &&
-                ContainsAny(norm, "huy dat", "thoi khong dat", "bo qua", "cancel booking"))
+            // 0. Nếu khách nhập ngày không tồn tại trên lịch (vd: 30/02, 31/04) -> báo rõ ngay theo GoDine
+            if (parsedDate.ErrorCode == "date_unparseable")
             {
-                res.UpdatedDraft = new ChatBookingDraft { IsActive = false };
-                res.Reply = "Tôi đã hủy bản nháp đặt lịch vừa rồi. Khi nào cần đặt lại hoặc xem bảng giá, bạn cứ nhắn tôi nhé!";
+                res.Reply = $"Dạ ngày **{parsedDate.InvalidRawDate}** không hợp lệ trên lịch ạ. Anh/chị kiểm tra lại giúp em ngày cụ thể (vd 25/12/2026) nhé!";
+                res.UpdatedDraft = existingDraft;
                 return res;
             }
 
-            // 1. Kiểm tra nhu cầu liên hệ Admin / yêu cầu ngoài phạm vi rõ ràng
-            if (ContainsAny(norm, "admin", "nhan vien", "tu van truc tiep", "khieu nai", "hoan tien",
-                "giam gia rieng", "voucher", "khuyen mai", "hop tac", "tuyen dung", "concept rieng",
-                "doi lich gap", "gap chu", "contact admin", "human"))
+            // 1. Hủy bản nháp đặt lịch đang điền dở
+            if (existingDraft != null && existingDraft.IsActive &&
+                ChatNlpParsers.ContainsAny(norm, "huy dat", "thoi khong dat", "bo qua", "khong dat nua", "cancel booking"))
             {
-                res.Reply = "Yêu cầu này cần được trao đổi trực tiếp để đội ngũ Hama Studio hỗ trợ chính xác nhất cho bạn. Bạn vui lòng liên hệ Admin qua các kênh công khai bên dưới nhé!";
+                state.Draft = new ChatBookingDraft { IsActive = false };
+                state.Status = "faq";
+                res.UpdatedDraft = state.Draft;
+                res.Reply = "Dạ em đã hủy yêu cầu đặt lịch vừa rồi ạ. Khi nào cần đặt lại hoặc xem bảng giá, anh/chị cứ nhắn em nhé!";
+                return res;
+            }
+
+            // 2. Đang chờ khách xác nhận tóm tắt (awaiting_confirmation)
+            if (state.Status == "awaiting_confirmation" && IsDraftComplete(existingDraft))
+            {
+                if (ChatNlpParsers.IsExplicitConfirmation(userMessage))
+                {
+                    return HandleExplicitConfirmation(db, snap, state, channel, isLoggedIn, "local-nlp");
+                }
+                if (ChatNlpParsers.IsExplicitRejection(userMessage))
+                {
+                    state.Status = "collecting";
+                    res.UpdatedDraft = existingDraft;
+                    res.Reply = "Dạ anh/chị muốn sửa lại thông tin nào (gói chụp, ngày, khung giờ hay địa chỉ) cứ nhắn em cập nhật ngay ạ!";
+                    return res;
+                }
+            }
+
+            // 3. Xin gặp nhân viên / khiếu nại / bực bội / yêu cầu ngoài phạm vi rõ ràng (GoDine Handoff)
+            if (IsComplaintOrHandoffRequest(norm))
+            {
+                state.Status = "handed_off";
+                res.UpdatedDraft = existingDraft;
+                res.Reply = ChatNlpParsers.ContainsAny(norm, "khieu nai", "hoan tien", "te", "chup xau", "buc", "lua dao", "thai do")
+                    ? "Dạ em rất xin lỗi vì trải nghiệm chưa mong muốn của anh/chị ạ. Em xin phép chuyển ngay cuộc trò chuyện để **nhân viên Hama Studio** trực tiếp kiểm tra và hỗ trợ anh/chị sớm nhất nhé!"
+                    : "Dạ yêu cầu này cần trao đổi trực tiếp để đội ngũ Hama Studio hỗ trợ chính xác nhất cho anh/chị. Em đã báo **nhân viên tiếp nhận** hỗ trợ ngay, anh/chị cũng có thể liên hệ qua kênh công khai bên dưới ạ!";
                 res.NeedsAdminContact = true;
                 res.ContactInfo = GetPublicContactInfo();
-                res.QuickLinks.Add(new ChatQuickLink { Label = "Gửi lời nhắn cho Admin", Url = "/Home/About#contact-section" });
+                res.QuickLinks.Add(new ChatQuickLink { Label = "Gửi lời nhắn cho nhân viên", Url = "/Home/About#contact-section" });
                 return res;
             }
 
-            // 2. KIỂM TRA CÂU HỎI LỊCH TRỐNG TRƯỚC KHI PHÂN TÍCH ĐẶT LỊCH
+            // 4. Phân tích ý định, ngữ cảnh & thực thể
             var matchedServices = FindMatchingServices(norm, snap);
-            string timeRoundedNote;
-            string extractedSlot = TryExtractTimeSlot(userMessage, out timeRoundedNote);
+            bool usesAnaphora = ChatNlpParsers.HasToken(norm, "goi nay", "goi do", "goi kia", "goi vua roi", "goi vua xem", "cua no", "goi tren");
+            if (!matchedServices.Any() && usesAnaphora && state.LastDiscussedServiceIds != null && state.LastDiscussedServiceIds.Any())
+            {
+                matchedServices = snap.Services.Where(s => state.LastDiscussedServiceIds.Contains(s.MaDichVu)).ToList();
+            }
 
-            bool asksAvailability = ContainsAny(norm,
+            string timeRoundedNote;
+            string extractedSlot = ChatNlpParsers.TryExtractTimeSlot(userMessage, out timeRoundedNote, out _);
+
+            bool asksAvailability = ChatNlpParsers.ContainsAny(norm,
                 "con trong", "lich trong", "trong khong", "con cho", "con lich",
                 "trong nhung", "nhung goi nao", "gio nao trong", "khung gio nao",
-                "con slot", "slot trong", "available");
+                "con slot", "slot trong", "available", "con ban", "con ca nao");
 
-            bool asksBookingRulesOnly = ContainsAny(norm, "quy dinh", "nhu the nao", "cach dat", "quy trinh", "dat coc", "thanh toan", "huy lich", "bao nhieu %");
-            bool explicitBookingIntent = !asksBookingRulesOnly && !asksAvailability &&
-                ContainsAny(norm, "dat lich", "len lich", "dat chup", "dang ky chup", "book lich", "muon dat", "cho dat", "chup goi", "doi sang khung gio", "doi khung gio", "doi gio");
+            bool asksBookingRulesOnly = ChatNlpParsers.ContainsAny(norm,
+                "quy dinh", "nhu the nao", "cach dat", "quy trinh", "dat coc", "thanh toan", "huy lich", "bao nhieu %");
 
-            if (asksAvailability && !explicitBookingIntent)
+            bool isFaqInterruption = asksBookingRulesOnly || asksAvailability || ChatNlpParsers.ContainsAny(norm,
+                "bang gia", "bao nhieu", "re nhat", "cao nhat", "dac quyen", "bo sung", "danh gia", "portfolio", "gallery", "dia chi studio", "gio mo cua", "so sanh");
+
+            bool isModifyingExistingSlot = existingDraft != null && existingDraft.IsActive &&
+                ChatNlpParsers.ContainsAny(norm, "doi sang", "doi thanh", "doi ngay", "doi gio", "sua thanh", "sua lai", "chuyen sang");
+
+            bool explicitBookingIntent = !asksBookingRulesOnly && !asksAvailability && (
+                isModifyingExistingSlot ||
+                ChatNlpParsers.ContainsAny(norm, "dat lich", "len lich", "dat chup", "dang ky chup", "book lich", "muon dat", "cho dat", "chup goi", "dat goi", "len don", "chot lich", "doi khung gio", "doi gio")
+            );
+
+            // Kiểm tra chen ngang FAQ khi đang đặt lịch (GoDine BUG-001 pattern)
+            if (existingDraft != null && existingDraft.IsActive && isFaqInterruption && !isModifyingExistingSlot)
             {
-                DateTime targetDate = queriedDate ?? DateTime.Today.AddDays(1);
-                res.Reply = BuildDateAvailabilityText(db, snap, targetDate, matchedServices)
-                    + "\n\nNếu bạn muốn đặt luôn, chỉ cần nhắn **tên gói + ngày + khung giờ + địa chỉ** (hoặc *chụp tại studio*) là tôi lên lịch dự kiến ngay!";
-                res.QuickLinks.Add(new ChatQuickLink { Label = "Mở trang Đặt lịch", Url = matchedServices.Count == 1 ? ("/Booking?serviceId=" + matchedServices[0].MaDichVu) : "/Booking" });
-                return res;
+                var faqRes = AnswerFaqOnly(db, snap, userMessage, norm, matchedServices, parsedDate, state, now);
+                if (faqRes != null)
+                {
+                    faqRes.UpdatedDraft = existingDraft;
+                    faqRes.UpdatedState = state;
+                    string missingPrompt = BuildMissingReminderShort(snap, existingDraft);
+                    if (!string.IsNullOrEmpty(missingPrompt))
+                    {
+                        faqRes.Reply += "\n\n" + missingPrompt;
+                    }
+                    return faqRes;
+                }
             }
+
+            bool waitingForPhone = existingDraft != null && existingDraft.IsActive && string.IsNullOrEmpty(existingDraft.SoDienThoai);
+            string phoneErr, phoneBad;
+            string extractedPhone = ChatNlpParsers.TryExtractCustomerPhone(userMessage, waitingForPhone, out phoneErr, out phoneBad);
+
+            bool waitingForName = existingDraft != null && existingDraft.IsActive && string.IsNullOrEmpty(existingDraft.TenKhach) &&
+                !matchedServices.Any() && !parsedDate.Date.HasValue && string.IsNullOrEmpty(extractedSlot);
+            string nameErr, nameBad;
+            string extractedName = ChatNlpParsers.TryExtractCustomerName(userMessage, waitingForName, out nameErr, out nameBad);
 
             bool waitingOnlyForAddress = existingDraft != null && existingDraft.IsActive &&
                 existingDraft.MaDichVu.HasValue &&
                 !string.IsNullOrEmpty(existingDraft.NgayChup) &&
                 !string.IsNullOrEmpty(existingDraft.KhungGio) &&
-                string.IsNullOrEmpty(existingDraft.DiaDiem);
+                string.IsNullOrEmpty(existingDraft.DiaDiem) &&
+                extractedName == null && extractedPhone == null && phoneErr == null && nameErr == null;
 
-            string extractedAddress = TryExtractAddress(userMessage, waitingOnlyForAddress, matchedServices);
+            string extractedAddress = isFaqInterruption
+                ? null
+                : TryExtractAddress(userMessage, waitingOnlyForAddress, matchedServices);
+
+            // Tránh bắt nhầm họ tên vừa trích thành địa chỉ
+            if (!string.IsNullOrEmpty(extractedAddress) && !string.IsNullOrEmpty(extractedName) &&
+                string.Equals(ChatNlpParsers.NormalizeText(extractedAddress), ChatNlpParsers.NormalizeText(extractedName), StringComparison.Ordinal))
+            {
+                extractedAddress = null;
+            }
 
             int extractedFieldsCount =
                 (matchedServices.Any() ? 1 : 0) +
-                (queriedDate.HasValue ? 1 : 0) +
+                (parsedDate.Date.HasValue ? 1 : 0) +
                 (!string.IsNullOrEmpty(extractedSlot) ? 1 : 0) +
-                (!string.IsNullOrEmpty(extractedAddress) ? 1 : 0);
+                (!string.IsNullOrEmpty(extractedAddress) ? 1 : 0) +
+                ((!string.IsNullOrEmpty(extractedName) || nameErr != null) ? 1 : 0) +
+                ((!string.IsNullOrEmpty(extractedPhone) || phoneErr != null) ? 1 : 0);
 
-            bool continueActiveDraft = existingDraft != null && existingDraft.IsActive && extractedFieldsCount >= 1 &&
-                !asksAvailability &&
-                !ContainsAny(norm, "bang gia", "danh gia", "portfolio", "gallery", "dia chi studio", "gio mo cua");
+            bool continueActiveDraft = existingDraft != null && existingDraft.IsActive &&
+                extractedFieldsCount >= 1 && !isFaqInterruption;
 
             bool looksLikeBookingShorthand = !asksBookingRulesOnly && !asksAvailability && !userMessage.Contains("?") && (
-                (extractedFieldsCount >= 2 && (queriedDate.HasValue || !string.IsNullOrEmpty(extractedSlot) || !string.IsNullOrEmpty(extractedAddress))) ||
+                (extractedFieldsCount >= 2 && (parsedDate.Date.HasValue || !string.IsNullOrEmpty(extractedSlot) || !string.IsNullOrEmpty(extractedAddress) || !string.IsNullOrEmpty(extractedPhone))) ||
                 (userMessage.Contains("+") && extractedFieldsCount >= 2)
             );
 
             if (explicitBookingIntent || continueActiveDraft || looksLikeBookingShorthand)
             {
-                return HandleLocalBookingFlow(db, snap, userMessage, matchedServices, queriedDate, extractedSlot, timeRoundedNote, extractedAddress, existingDraft, isLoggedIn);
+                return HandleLocalBookingFlow(
+                    db, snap, userMessage, matchedServices, parsedDate.Date,
+                    extractedSlot, timeRoundedNote, extractedAddress,
+                    extractedName, nameErr, extractedPhone, phoneErr, phoneBad,
+                    state, channel, isLoggedIn, now);
             }
 
-            // 3. Chào hỏi
-            if (IsGreetingOnly(norm))
+            // 5. Trả lời các câu hỏi FAQ / Tra cứu thông minh
+            var standardRes = AnswerFaqOnly(db, snap, userMessage, norm, matchedServices, parsedDate, state, now);
+            if (standardRes != null)
             {
-                string cats = string.Join(", ", snap.Categories.Select(c => c.TenDanhMuc));
-                res.Reply = $"Xin chào! Tôi là trợ lý AI của Hama Studio. Hiện studio có **{snap.Services.Count} gói chụp** ({cats}).\nBạn có thể hỏi bảng giá, đặc quyền, hoặc nhắn trực tiếp **tên gói + ngày + giờ + địa chỉ** để tôi lên lịch giúp bạn ngay nhé!";
-                res.FollowUpSuggestions = GetSuggestedQuestions(db).Take(3).ToList();
+                standardRes.UpdatedDraft = existingDraft;
+                standardRes.UpdatedState = state;
+                return standardRes;
+            }
+
+            // 6. Chào hỏi / Cảm ơn / Xã giao
+            if (IsGreetingOrSmalltalk(norm, out string smalltalkReply))
+            {
+                if (smalltalkReply == null)
+                {
+                    string cats = string.Join(", ", snap.Categories.Select(c => c.TenDanhMuc));
+                    res.Reply = $"Dạ em chào anh/chị! Em là trợ lý AI của **Hama Studio**. Hiện studio có **{snap.Services.Count} gói chụp** ({cats}).\nAnh/chị có thể hỏi bảng giá, lọc theo ngân sách, xem lịch trống hoặc nhắn **tên gói + ngày + giờ + địa chỉ** để em lên lịch giúp nhé!";
+                    res.FollowUpSuggestions = GetSuggestedQuestions(db).Take(3).ToList();
+                }
+                else
+                {
+                    res.Reply = smalltalkReply;
+                }
+                res.UpdatedDraft = existingDraft;
                 return res;
             }
 
-            // 4. Hỏi lịch trống theo ngày cụ thể
-            if (queriedDate.HasValue && ContainsAny(norm, "lich", "trong", "slot", "con cho", "khung gio", "available"))
+            // 7. Ngoài phạm vi dữ liệu -> chuyển nhân viên hỗ trợ
+            res.Reply = "Dạ câu hỏi này hiện nằm ngoài phạm vi tra cứu tự động của em (em hỗ trợ xem bảng giá, so sánh gói, kiểm tra lịch trống, tính chi phí bổ sung và lên lịch chụp dự kiến).\nĐể được hỗ trợ chính xác nhất, anh/chị có thể nhắn thêm thông tin hoặc liên hệ **nhân viên Hama Studio** qua thông tin dưới đây ạ!";
+            res.NeedsAdminContact = true;
+            res.ContactInfo = GetPublicContactInfo();
+            res.QuickLinks.Add(new ChatQuickLink { Label = "Gửi lời nhắn cho nhân viên", Url = "/Home/About#contact-section" });
+            res.FollowUpSuggestions.Add("Bảng giá các gói chụp hiện có?");
+            res.FollowUpSuggestions.Add("Studio có gói nào dưới 3 triệu không?");
+            res.UpdatedDraft = existingDraft;
+            return res;
+        }
+
+        private static ChatReplyResult AnswerFaqOnly(
+            MongoDBContext db,
+            StudioSnapshot snap,
+            string userMessage,
+            string norm,
+            List<DichVu> matchedServices,
+            ParsedDateResult parsedDate,
+            ChatAiState state,
+            DateTime now)
+        {
+            var res = new ChatReplyResult { PoweredBy = "local-nlp" };
+
+            // A. Hỏi lịch trống (hỗ trợ cả câu nối tiếp "còn ngày kia thì sao?")
+            bool asksAvailability = ChatNlpParsers.ContainsAny(norm,
+                "con trong", "lich trong", "trong khong", "con cho", "con lich",
+                "trong nhung", "nhung goi nao", "gio nao trong", "khung gio nao",
+                "con slot", "slot trong", "available", "con ca nao");
+            bool followUpDateCheck = parsedDate.Date.HasValue &&
+                !string.IsNullOrEmpty(state.LastDiscussedDate) &&
+                norm.Length < 45 &&
+                !ChatNlpParsers.ContainsAny(norm, "dat lich", "book");
+
+            if (asksAvailability || followUpDateCheck)
             {
-                res.Reply = BuildDateAvailabilityText(db, snap, queriedDate.Value) + "\nNếu muốn đặt luôn, bạn chỉ cần nhắn **tên gói + khung giờ + địa chỉ** là tôi lên lịch ngay!";
-                res.QuickLinks.Add(new ChatQuickLink { Label = "Mở trang Đặt lịch", Url = "/Booking" });
+                DateTime targetDate = parsedDate.Date ?? now.Date.AddDays(1);
+                if (targetDate.Date < now.Date)
+                {
+                    res.Reply = $"Dạ ngày **{targetDate:dd/MM/yyyy}** đã qua rồi ạ. Em kiểm tra lịch cho hôm nay hoặc ngày mai giúp anh/chị nhé!";
+                    return res;
+                }
+                state.LastDiscussedDate = targetDate.ToString("yyyy-MM-dd");
+                if (matchedServices.Any())
+                    state.LastDiscussedServiceIds = matchedServices.Select(s => s.MaDichVu).ToList();
+
+                res.Reply = BuildDateAvailabilityText(db, snap, targetDate, matchedServices, now)
+                    + "\n\nNếu muốn đặt luôn, anh/chị chỉ cần nhắn **tên gói + ngày + khung giờ + địa chỉ** (hoặc *chụp tại studio*) là em lên lịch ngay ạ!";
+                res.QuickLinks.Add(new ChatQuickLink { Label = "Mở trang Đặt lịch", Url = matchedServices.Count == 1 ? ("/Booking?serviceId=" + matchedServices[0].MaDichVu) : "/Booking" });
                 return res;
             }
 
-            // 5. Hỏi chi tiết gói chụp khớp trong MongoDB
-            bool asksPrivileges = ContainsAny(norm, "dac quyen", "quyen loi", "bao gom", "gom gi", "co gi", "benefit", "include");
-            bool asksAddons = ContainsAny(norm, "bo sung", "them", "phu thu", "addon", "extra", "makeup", "trang diem", "flycam", "in anh", "album");
-
-            if (matchedServices.Any() && !ContainsAny(norm, "tat ca cac goi", "toan bo bang gia"))
+            // B. Lọc theo ngân sách / tầm giá ("dưới 3 triệu", "từ 2 đến 5 triệu", "tầm 4tr")
+            if (ChatNlpParsers.TryExtractBudgetRange(userMessage, out decimal? minVnd, out decimal? maxVnd))
             {
+                var filtered = snap.Services
+                    .Where(s => (!minVnd.HasValue || s.GiaTien >= minVnd.Value) && (!maxVnd.HasValue || s.GiaTien <= maxVnd.Value))
+                    .OrderBy(s => s.GiaTien)
+                    .ToList();
+
+                if (!filtered.Any())
+                {
+                    var closest = snap.Services.OrderBy(s => s.GiaTien).Take(3).ToList();
+                    res.Reply = "Dạ hiện chưa có gói nào nằm đúng trong khoảng giá đó ạ. Các gói có mức giá gần nhất tại Hama Studio:\n"
+                        + string.Join("\n", closest.Select(s => $"• **{s.TenDichVu}** — **{s.GiaTien.ToString("N0", ViCulture)} đ**"));
+                    return res;
+                }
+
+                state.LastDiscussedServiceIds = filtered.Take(3).Select(s => s.MaDichVu).ToList();
+                var sb = new StringBuilder();
+                sb.AppendLine($"Các gói chụp phù hợp ngân sách của anh/chị ({filtered.Count} gói):");
+                foreach (var s in filtered.Take(6))
+                {
+                    string cat = s.DanhMucDichVu != null ? $" [{s.DanhMucDichVu.TenDanhMuc}]" : "";
+                    sb.AppendLine($"• **{s.TenDichVu}**{cat} — **{s.GiaTien.ToString("N0", ViCulture)} đ**");
+                }
+                res.Reply = sb.ToString().Trim();
+                foreach (var s in filtered.Take(2))
+                    res.QuickLinks.Add(new ChatQuickLink { Label = "Xem " + s.TenDichVu, Url = "/Home/ServiceDetail/" + s.MaDichVu });
+                res.FollowUpSuggestions.Add("So sánh các gói này giúp tôi");
+                return res;
+            }
+
+            // C. So sánh các gói chụp ("so sánh ...", "khác nhau gì ...")
+            bool asksCompare = ChatNlpParsers.ContainsAny(norm, "so sanh", "khac nhau", "khac gi", "chon goi nao", "nen chon");
+            if (asksCompare)
+            {
+                var toCompare = matchedServices.Count >= 2
+                    ? matchedServices.Take(3).ToList()
+                    : (state.LastDiscussedServiceIds != null && state.LastDiscussedServiceIds.Count >= 2
+                        ? snap.Services.Where(s => state.LastDiscussedServiceIds.Contains(s.MaDichVu)).Take(3).ToList()
+                        : snap.Services.OrderBy(s => s.GiaTien).Take(3).ToList());
+
+                if (toCompare.Count >= 2)
+                {
+                    state.LastDiscussedServiceIds = toCompare.Select(s => s.MaDichVu).ToList();
+                    var sb = new StringBuilder();
+                    sb.AppendLine("So sánh nhanh các gói chụp để anh/chị dễ chọn:");
+                    foreach (var s in toCompare)
+                    {
+                        string rating = snap.ReviewCountByService.TryGetValue(s.MaDichVu, out int cnt) && cnt > 0
+                            ? $" | {snap.AvgRatingByService[s.MaDichVu]:F1}/5 sao"
+                            : "";
+                        int dqCount = s.DacQuyens?.Count ?? 0;
+                        string firstDq = dqCount > 0 ? $" — Nổi bật: {s.DacQuyens.First().TieuDe}" : "";
+                        sb.AppendLine($"• **{s.TenDichVu}**: **{s.GiaTien.ToString("N0", ViCulture)} đ** (tối đa {Math.Max(1, s.GioiHanTho)} ekip/ca, {dqCount} đặc quyền{rating}){firstDq}");
+                        res.QuickLinks.Add(new ChatQuickLink { Label = "Chi tiết " + s.TenDichVu, Url = "/Home/ServiceDetail/" + s.MaDichVu });
+                    }
+                    res.Reply = sb.ToString().Trim();
+                    res.FollowUpSuggestions.Add("Đặt lịch " + toCompare[0].TenDichVu + " cuối tuần lúc 14h tại studio");
+                    return res;
+                }
+            }
+
+            // D. Tính tổng chi phí khi thêm dịch vụ bổ sung ("thêm makeup hết bao nhiêu?", "gói X cộng thêm Y")
+            bool asksTotalWithAddons = ChatNlpParsers.ContainsAny(norm, "tong cong", "tong tien", "het bao nhieu", "cong them", "kem theo", "them ") &&
+                snap.Addons.Any();
+            if (asksTotalWithAddons && (matchedServices.Any() || (state.LastDiscussedServiceIds?.Any() ?? false)))
+            {
+                var targetSvc = matchedServices.FirstOrDefault()
+                    ?? snap.Services.FirstOrDefault(s => state.LastDiscussedServiceIds.Contains(s.MaDichVu));
+                if (targetSvc != null)
+                {
+                    var matchedAddons = FindMatchingAddons(norm, targetSvc, snap.Addons);
+                    if (matchedAddons.Any())
+                    {
+                        decimal total = targetSvc.GiaTien + matchedAddons.Sum(a => a.GiaTien);
+                        decimal deposit = Math.Round(total * 0.30m, 0);
+                        state.LastDiscussedServiceIds = new List<int> { targetSvc.MaDichVu };
+
+                        var sb = new StringBuilder();
+                        sb.AppendLine($"Ước tính chi phí cho **{targetSvc.TenDichVu}** ({targetSvc.GiaTien.ToString("N0", ViCulture)} đ):");
+                        foreach (var a in matchedAddons)
+                            sb.AppendLine($"• Cộng thêm **{a.TenDVBS}**: +{a.GiaTien.ToString("N0", ViCulture)} đ");
+                        sb.AppendLine($"=> **Tổng dự kiến:** **{total.ToString("N0", ViCulture)} đ** (đặt cọc 30% tương đương **{deposit.ToString("N0", ViCulture)} đ**).");
+                        res.Reply = sb.ToString().Trim();
+                        res.QuickLinks.Add(new ChatQuickLink { Label = "Đặt lịch gói này", Url = "/Booking?serviceId=" + targetSvc.MaDichVu });
+                        return res;
+                    }
+                }
+            }
+
+            // E. Hỏi chi tiết gói chụp khớp trong MongoDB
+            bool asksPrivileges = ChatNlpParsers.ContainsAny(norm, "dac quyen", "quyen loi", "bao gom", "gom gi", "co gi", "benefit", "include");
+            bool asksAddons = ChatNlpParsers.ContainsAny(norm, "bo sung", "phu thu", "addon", "extra", "makeup", "trang diem", "flycam", "in anh", "album");
+
+            if (matchedServices.Any() && !ChatNlpParsers.ContainsAny(norm, "tat ca cac goi", "toan bo bang gia"))
+            {
+                state.LastDiscussedServiceIds = matchedServices.Take(3).Select(s => s.MaDichVu).ToList();
                 var sb = new StringBuilder();
                 foreach (var svc in matchedServices.Take(3))
                 {
@@ -1138,7 +1295,7 @@ namespace HamaStudio.Helpers
                 {
                     res.QuickLinks.Add(new ChatQuickLink { Label = "Đặt lịch gói này", Url = "/Booking?serviceId=" + matchedServices[0].MaDichVu });
                     string sampleDate = DateTime.Today.AddDays(5).ToString("dd/MM/yyyy");
-                    res.FollowUpSuggestions.Add($"Đặt lịch {matchedServices[0].TenDichVu} ngày {sampleDate} lúc 14h tại Đà Nẵng");
+                    res.FollowUpSuggestions.Add($"Đặt lịch {matchedServices[0].TenDichVu} ngày {sampleDate} lúc 14h tại studio");
                 }
                 else
                 {
@@ -1150,12 +1307,12 @@ namespace HamaStudio.Helpers
                 return res;
             }
 
-            // 6. Hỏi dịch vụ bổ sung chung
+            // F. Dịch vụ bổ sung chung
             if (asksAddons)
             {
                 if (!snap.Addons.Any())
                 {
-                    res.Reply = "Hiện tại trong hệ thống chưa cập nhật danh sách dịch vụ bổ sung riêng. Bạn có thể liên hệ Admin để được báo giá chi tiết theo yêu cầu.";
+                    res.Reply = "Dạ hiện tại hệ thống chưa cập nhật danh sách dịch vụ bổ sung riêng. Anh/chị liên hệ nhân viên để được báo giá chi tiết theo yêu cầu nhé!";
                     res.NeedsAdminContact = true;
                     res.ContactInfo = GetPublicContactInfo();
                     return res;
@@ -1174,15 +1331,30 @@ namespace HamaStudio.Helpers
                 return res;
             }
 
-            // 7. Hỏi bảng giá / gói rẻ nhất / cao cấp nhất
-            if (ContainsAny(norm, "bang gia", "bao nhieu", "gia", "goi chup", "dich vu", "re nhat", "thap nhat", "cao nhat", "dat nhat", "price", "package", "service", "danh muc"))
+            // G. Quy trình đặt lịch / đặt cọc / thanh toán (kiểm tra trước Bảng giá để "đặt cọc bao nhiêu %" không bị nhầm sang bảng giá)
+            if (ChatNlpParsers.ContainsAny(norm, "dat coc", "tien coc", "thanh toan", "chuyen khoan", "vietqr", "huy lich", "quy trinh", "quy dinh", "deposit", "payment") ||
+                (ChatNlpParsers.HasToken(norm, "coc") && !matchedServices.Any()))
             {
-                var ordered = ContainsAny(norm, "re nhat", "thap nhat", "tiet kiem", "cheapest")
+                res.Reply = "Quy trình đặt lịch & thanh toán tại Hama Studio:\n"
+                    + "• **Bước 1:** Nhắn trực tiếp tại khung chat (**tên gói + ngày + giờ + địa chỉ**) hoặc vào mục **Đặt lịch chụp**.\n"
+                    + "• **Bước 2:** Chọn ngày chụp, khung giờ trống (`08:00`, `10:00`, `14:00`, `16:00`, `19:00`) và địa điểm chụp.\n"
+                    + "• **Bước 3:** Đặt cọc **30%** hoặc thanh toán **100%** qua VietQR / thẻ ATM nội địa; 70% còn lại thanh toán sau buổi chụp trong mục **Lịch đã đặt**.\n"
+                    + "• Đơn ở trạng thái *Chờ xác nhận* có thể hủy trực tiếp trong **Lịch đã đặt**. Nếu cần dời lịch gấp, anh/chị nhắn nhân viên hỗ trợ nhé!";
+                res.QuickLinks.Add(new ChatQuickLink { Label = "Đặt lịch ngay", Url = "/Booking" });
+                res.QuickLinks.Add(new ChatQuickLink { Label = "Xem lịch đã đặt", Url = "/Booking/MyBookings" });
+                return res;
+            }
+
+            // H. Bảng giá / Rẻ nhất / Cao cấp nhất
+            if (ChatNlpParsers.ContainsAny(norm, "bang gia", "bao nhieu", "gia", "goi chup", "dich vu", "re nhat", "thap nhat", "cao nhat", "dat nhat", "price", "package", "service", "danh muc"))
+            {
+                var ordered = ChatNlpParsers.ContainsAny(norm, "re nhat", "thap nhat", "tiet kiem", "cheapest")
                     ? snap.Services.OrderBy(s => s.GiaTien).Take(3).ToList()
-                    : ContainsAny(norm, "cao nhat", "dat nhat", "vip", "premium", "cao cap")
+                    : ChatNlpParsers.ContainsAny(norm, "cao nhat", "dat nhat", "vip", "premium", "cao cap")
                         ? snap.Services.OrderByDescending(s => s.GiaTien).Take(3).ToList()
                         : snap.Services.OrderBy(s => s.GiaTien).ToList();
 
+                state.LastDiscussedServiceIds = ordered.Take(3).Select(s => s.MaDichVu).ToList();
                 var sb = new StringBuilder();
                 sb.AppendLine($"Hiện Hama Studio có **{snap.Services.Count} gói chụp** trong hệ thống:");
                 foreach (var s in ordered)
@@ -1190,31 +1362,18 @@ namespace HamaStudio.Helpers
                     string cat = s.DanhMucDichVu != null ? $" [{s.DanhMucDichVu.TenDanhMuc}]" : "";
                     sb.AppendLine($"• **{s.TenDichVu}**{cat} — **{s.GiaTien.ToString("N0", ViCulture)} đ**");
                 }
-                sb.AppendLine("\nBạn có thể nhắn **tên gói + ngày + giờ + địa chỉ** để tôi lên lịch ngay cho bạn!");
+                sb.AppendLine("\nAnh/chị có thể nhắn **tên gói + ngày + giờ + địa chỉ** để em lên lịch giúp nhé!");
                 res.Reply = sb.ToString().Trim();
                 res.QuickLinks.Add(new ChatQuickLink { Label = "Xem trang Dịch vụ", Url = "/Home/Services" });
                 res.QuickLinks.Add(new ChatQuickLink { Label = "Đặt lịch ngay", Url = "/Booking" });
                 return res;
             }
 
-            // 8. Hỏi quy trình đặt lịch / đặt cọc / thanh toán
-            if (ContainsAny(norm, "dat lich", "dat coc", "coc", "thanh toan", "chuyen khoan", "vietqr", "huy lich", "quy trinh", "quy dinh", "booking", "deposit", "payment"))
-            {
-                res.Reply = "Quy trình đặt lịch & thanh toán tại Hama Studio:\n"
-                    + "• **Bước 1:** Bạn có thể nhắn trực tiếp tại khung chat (**tên gói + ngày + giờ + địa chỉ**) hoặc vào mục **Đặt lịch chụp**.\n"
-                    + "• **Bước 2:** Chọn ngày chụp, khung giờ trống (`08:00`, `10:00`, `14:00`, `16:00`, `19:00`) và địa điểm chụp.\n"
-                    + "• **Bước 3:** Thanh toán **đặt cọc trước 30%** hoặc **100%** qua VietQR / thẻ ATM nội địa; phần 70% còn lại thanh toán sau buổi chụp trong mục **Lịch đã đặt**.\n"
-                    + "• Đơn ở trạng thái *Chờ xác nhận* có thể hủy trực tiếp trong **Lịch đã đặt**. Nếu cần dời lịch gấp, hãy liên hệ Admin.";
-                res.QuickLinks.Add(new ChatQuickLink { Label = "Đặt lịch ngay", Url = "/Booking" });
-                res.QuickLinks.Add(new ChatQuickLink { Label = "Xem lịch đã đặt", Url = "/Booking/MyBookings" });
-                return res;
-            }
-
-            // 9. Hỏi địa chỉ / giờ mở cửa / liên hệ
-            if (ContainsAny(norm, "dia chi", "o dau", "gio mo cua", "gio lam viec", "may gio", "hotline", "so dien thoai", "sdt", "email", "lien he", "address", "location", "open", "hours", "phone"))
+            // I. Địa chỉ / Giờ mở cửa / Liên hệ
+            if (ChatNlpParsers.ContainsAny(norm, "dia chi", "o dau", "gio mo cua", "gio lam viec", "may gio", "hotline", "so dien thoai", "email", "lien he", "address", "location", "open", "hours", "phone"))
             {
                 var c = GetPublicContactInfo();
-                res.Reply = $"Thông tin công khai của **{c.StudioName}**:\n"
+                res.Reply = $"Thông tin liên hệ của **{c.StudioName}**:\n"
                     + $"• **Địa chỉ:** {c.Address}\n"
                     + $"• **Giờ mở cửa:** {c.Hours}\n"
                     + $"• **Hotline:** {c.Phone}\n"
@@ -1224,18 +1383,18 @@ namespace HamaStudio.Helpers
                 return res;
             }
 
-            // 10. Hỏi đánh giá
-            if (ContainsAny(norm, "danh gia", "review", "sao", "uy tin", "chat luong", "rating"))
+            // J. Đánh giá
+            if (ChatNlpParsers.ContainsAny(norm, "danh gia", "review", "sao", "uy tin", "chat luong", "rating"))
             {
                 res.Reply = snap.Reviews.Any()
-                    ? $"Hama Studio hiện đạt đánh giá trung bình **{snap.OverallAvgRating:F1}/5 sao** từ **{snap.Reviews.Count} lượt nhận xét thực tế** của khách hàng đã trải nghiệm dịch vụ."
-                    : "Hama Studio được thành lập từ năm 2019 tại Đà Nẵng với hơn 1000+ dự án đã thực hiện và 98% khách hàng hài lòng.";
+                    ? $"Hama Studio hiện đạt đánh giá trung bình **{snap.OverallAvgRating:F1}/5 sao** từ **{snap.Reviews.Count} lượt nhận xét thực tế** của khách hàng đã trải nghiệm dịch vụ ạ."
+                    : "Hama Studio được thành lập từ năm 2019 tại Đà Nẵng với hơn 1000+ dự án đã thực hiện và 98% khách hàng hài lòng ạ.";
                 res.QuickLinks.Add(new ChatQuickLink { Label = "Khám phá Dịch vụ", Url = "/Home/Services" });
                 return res;
             }
 
-            // 11. Hỏi Portfolio / Gallery
-            if (ContainsAny(norm, "portfolio", "gallery", "anh mau", "bo suu tap", "album mau", "hinh anh"))
+            // K. Portfolio / Gallery
+            if (ChatNlpParsers.ContainsAny(norm, "portfolio", "gallery", "anh mau", "bo suu tap", "album mau", "hinh anh"))
             {
                 string samples = snap.Portfolios.Any()
                     ? string.Join(", ", snap.Portfolios.Take(5).Select(p => p.TieuDe).Where(t => !string.IsNullOrWhiteSpace(t)))
@@ -1246,14 +1405,7 @@ namespace HamaStudio.Helpers
                 return res;
             }
 
-            // 12. NGOÀI PHẠM VI DATABASE -> Chuyển hướng liên hệ Admin công khai
-            res.Reply = "Xin lỗi, câu hỏi này hiện nằm ngoài phạm vi dữ liệu tự động của Hama Studio (tôi chỉ tra cứu được bảng giá gói chụp, đặc quyền, dịch vụ bổ sung, kiểm tra lịch trống và hỗ trợ đặt lịch).\nĐể được hỗ trợ chính xác và nhanh nhất, bạn vui lòng liên hệ trực tiếp với **Admin Hama Studio** qua thông tin công khai dưới đây nhé!";
-            res.NeedsAdminContact = true;
-            res.ContactInfo = GetPublicContactInfo();
-            res.QuickLinks.Add(new ChatQuickLink { Label = "Gửi lời nhắn cho Admin", Url = "/Home/About#contact-section" });
-            res.FollowUpSuggestions.Add("Bảng giá các gói chụp hiện có?");
-            res.FollowUpSuggestions.Add("Quy định đặt lịch và đặt cọc?");
-            return res;
+            return null;
         }
 
         private static ChatReplyResult HandleLocalBookingFlow(
@@ -1265,35 +1417,37 @@ namespace HamaStudio.Helpers
             string extractedSlot,
             string timeRoundedNote,
             string extractedAddress,
-            ChatBookingDraft existingDraft,
-            bool isLoggedIn)
+            string extractedName,
+            string nameErr,
+            string extractedPhone,
+            string phoneErr,
+            string phoneBad,
+            ChatAiState state,
+            string channel,
+            bool isLoggedIn,
+            DateTime now)
         {
-            var res = new ChatReplyResult { PoweredBy = "local-nlp" };
-            var draft = existingDraft != null && existingDraft.IsActive
-                ? new ChatBookingDraft
-                {
-                    MaDichVu = existingDraft.MaDichVu,
-                    NgayChup = existingDraft.NgayChup,
-                    KhungGio = existingDraft.KhungGio,
-                    DiaDiem = existingDraft.DiaDiem,
-                    IsActive = true
-                }
+            var res = new ChatReplyResult { PoweredBy = "local-nlp", UpdatedState = state };
+            var draft = state.Draft != null && state.Draft.IsActive
+                ? CloneDraft(state.Draft)
                 : new ChatBookingDraft { IsActive = true };
+            draft.IsActive = true;
 
-            // 1. Gói chụp: nếu có nhiều gói khớp cùng lúc (vd: "ảnh cưới" khớp cả Studio và Ngoại cảnh)
+            // 1. Gói chụp
             List<DichVu> ambiguousCandidates = null;
             if (matchedServices.Count == 1)
             {
                 draft.MaDichVu = matchedServices[0].MaDichVu;
+                state.LastDiscussedServiceIds = new List<int> { matchedServices[0].MaDichVu };
             }
             else if (matchedServices.Count > 1)
             {
-                // Kiểm tra xem có gói nào khớp gần như chính xác tên không
-                string normMsg = NormalizeText(userMessage);
-                var exactMatch = matchedServices.FirstOrDefault(s => normMsg.Contains(NormalizeText(s.TenDichVu)));
+                string normMsg = ChatNlpParsers.NormalizeWithAbbreviations(userMessage);
+                var exactMatch = matchedServices.FirstOrDefault(s => normMsg.Contains(ChatNlpParsers.NormalizeText(s.TenDichVu)));
                 if (exactMatch != null)
                 {
                     draft.MaDichVu = exactMatch.MaDichVu;
+                    state.LastDiscussedServiceIds = new List<int> { exactMatch.MaDichVu };
                 }
                 else
                 {
@@ -1304,18 +1458,42 @@ namespace HamaStudio.Helpers
             // 2. Ngày chụp
             if (extractedDate.HasValue)
             {
-                if (extractedDate.Value.Date < DateTime.Today)
+                if (extractedDate.Value.Date < now.Date)
                 {
+                    state.Draft = draft;
+                    state.Status = "collecting";
                     res.UpdatedDraft = draft;
-                    res.Reply = $"Ngày **{extractedDate.Value:dd/MM/yyyy}** đã qua. Bạn vui lòng chọn ngày chụp từ hôm nay (**{DateTime.Today:dd/MM/yyyy}**) trở đi nhé!";
+                    res.Reply = $"Dạ ngày **{extractedDate.Value:dd/MM/yyyy}** đã qua rồi ạ. Anh/chị chọn giúp em ngày chụp từ hôm nay (**{now:dd/MM/yyyy}**) trở đi nhé!";
                     return res;
                 }
                 draft.NgayChup = extractedDate.Value.ToString("yyyy-MM-dd");
+                state.LastDiscussedDate = draft.NgayChup;
             }
 
-            // 3. Khung giờ
+            // 3. Khung giờ + kiểm tra giờ đã qua trong ngày hôm nay (theo GoDine validators.py)
             if (!string.IsNullOrEmpty(extractedSlot))
             {
+                DateTime? targetDay = null;
+                if (!string.IsNullOrEmpty(draft.NgayChup) &&
+                    DateTime.TryParseExact(draft.NgayChup, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime parsedDt))
+                {
+                    targetDay = parsedDt;
+                }
+
+                if (targetDay.HasValue && ChatNlpParsers.IsSlotInPast(targetDay.Value, extractedSlot, now))
+                {
+                    string remainingToday = string.Join(", ", OfficialSlots.Where(s => !ChatNlpParsers.IsSlotInPast(targetDay.Value, s, now)));
+                    state.Draft = draft;
+                    state.Status = "collecting";
+                    res.UpdatedDraft = draft;
+                    res.Reply = !string.IsNullOrEmpty(remainingToday)
+                        ? $"Dạ khung giờ **{extractedSlot}** hôm nay đã qua rồi ạ. Hôm nay còn các khung giờ: **{remainingToday}** hoặc anh/chị đổi sang ngày mai nhé!"
+                        : $"Dạ các khung giờ chụp hôm nay ({now:dd/MM}) đều đã qua rồi ạ. Anh/chị chọn ngày mai hoặc ngày khác giúp em nhé!";
+                    foreach (var s in OfficialSlots.Where(s => !ChatNlpParsers.IsSlotInPast(targetDay.Value, s, now)))
+                        res.FollowUpSuggestions.Add($"Chọn khung giờ {s}");
+                    res.FollowUpSuggestions.Add("Đổi sang ngày mai");
+                    return res;
+                }
                 draft.KhungGio = extractedSlot;
             }
 
@@ -1325,55 +1503,110 @@ namespace HamaStudio.Helpers
                 draft.DiaDiem = extractedAddress;
             }
 
+            // 5. Họ tên người đặt
+            if (nameErr == "name_invalid")
+            {
+                state.Draft = draft;
+                state.Status = "collecting";
+                res.UpdatedDraft = draft;
+                res.Reply = "Dạ họ tên người đặt chưa hợp lệ ạ. Anh/chị vui lòng cho em xin lại họ tên đầy đủ nhé!";
+                return res;
+            }
+            if (!string.IsNullOrEmpty(extractedName))
+            {
+                draft.TenKhach = extractedName;
+            }
+
+            // 6. Số điện thoại liên hệ
+            if (phoneErr == "phone_invalid")
+            {
+                state.Draft = draft;
+                state.Status = "collecting";
+                res.UpdatedDraft = draft;
+                res.Reply = $"Dạ số điện thoại **{phoneBad}** chưa đúng định dạng di động Việt Nam (10 số, vd 0901234567) ạ. Anh/chị kiểm tra lại giúp em nhé!";
+                return res;
+            }
+            if (phoneErr == "phone_matches_studio")
+            {
+                state.Draft = draft;
+                state.Status = "collecting";
+                res.UpdatedDraft = draft;
+                res.Reply = "Dạ số này là hotline của Hama Studio ạ. Anh/chị cho em xin số điện thoại cá nhân của mình để nhân viên liên hệ xác nhận nhé!";
+                return res;
+            }
+            if (!string.IsNullOrEmpty(extractedPhone))
+            {
+                draft.SoDienThoai = extractedPhone;
+            }
+
+            state.Draft = draft;
             res.UpdatedDraft = draft;
 
-            // Nếu tên gói đang mơ hồ (khớp nhiều gói phù hợp) -> cho khách chọn nhanh bằng chip!
+            // Nếu gói đang mơ hồ -> cho khách chọn nhanh
             if (ambiguousCandidates != null && !draft.MaDichVu.HasValue)
             {
+                state.Status = "collecting";
                 var sb = new StringBuilder();
-                sb.AppendLine("Tôi tìm thấy các gói chụp phù hợp với yêu cầu của bạn:");
+                sb.AppendLine("Dạ em tìm thấy các gói chụp phù hợp với yêu cầu của anh/chị:");
                 foreach (var c in ambiguousCandidates)
                 {
                     sb.AppendLine($"• **{c.TenDichVu}** — **{c.GiaTien.ToString("N0", ViCulture)} đ**");
                     res.FollowUpSuggestions.Add("Chọn " + c.TenDichVu);
                 }
-                sb.AppendLine("\nBạn chọn gói nào để tôi tiếp tục lên lịch giúp bạn ạ?");
+                sb.AppendLine("\nAnh/chị chọn gói nào để em lên lịch giúp mình ạ?");
                 res.Reply = sb.ToString().Trim();
                 return res;
             }
 
-            // Kiểm tra còn thiếu trường nào không
-            var missing = new List<string>();
-            if (!draft.MaDichVu.HasValue) missing.Add("**tên gói chụp** (vd: kỷ yếu, cưới studio, chân dung, gia đình...)");
-            if (string.IsNullOrEmpty(draft.NgayChup)) missing.Add("**ngày chụp** (vd: 25/12/2026)");
-            if (string.IsNullOrEmpty(draft.KhungGio)) missing.Add("**khung giờ** (`08:00`, `10:00`, `14:00`, `16:00`, `19:00`)");
-            if (string.IsNullOrEmpty(draft.DiaDiem)) missing.Add("**địa chỉ chụp** (vd: 123 Võ Nguyên Giáp, Đà Nẵng)");
-
+            // Thiếu trường bắt buộc -> hỏi ngắn gọn 1 lần (lưu trạng thái collecting)
+            var missing = GetMissingFields(draft);
             if (missing.Any())
             {
+                state.Status = "collecting";
                 var sb = new StringBuilder();
-                sb.AppendLine("Tôi đã ghi nhận thông tin đặt lịch của bạn:");
-                if (draft.MaDichVu.HasValue)
+                bool hasAnyField = draft.MaDichVu.HasValue || !string.IsNullOrEmpty(draft.NgayChup) ||
+                                   !string.IsNullOrEmpty(draft.KhungGio) || !string.IsNullOrEmpty(draft.DiaDiem) ||
+                                   !string.IsNullOrEmpty(draft.TenKhach) || !string.IsNullOrEmpty(draft.SoDienThoai);
+
+                if (hasAnyField)
                 {
-                    var s = snap.Services.FirstOrDefault(x => x.MaDichVu == draft.MaDichVu.Value);
-                    if (s != null) sb.AppendLine($"• Gói chụp: **{s.TenDichVu}** ({s.GiaTien.ToString("N0", ViCulture)} đ)");
+                    sb.AppendLine("Dạ em đã ghi nhận thông tin đặt lịch của anh/chị:");
+                    if (draft.MaDichVu.HasValue)
+                    {
+                        var s = snap.Services.FirstOrDefault(x => x.MaDichVu == draft.MaDichVu.Value);
+                        if (s != null) sb.AppendLine($"• Gói chụp: **{s.TenDichVu}** ({s.GiaTien.ToString("N0", ViCulture)} đ)");
+                    }
+                    if (!string.IsNullOrEmpty(draft.NgayChup) && DateTime.TryParseExact(draft.NgayChup, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime parsedD))
+                        sb.AppendLine($"• Ngày chụp: **{parsedD:dd/MM/yyyy}** ({ChatNlpParsers.FoldDayLabel(parsedD)})");
+                    if (!string.IsNullOrEmpty(draft.KhungGio))
+                        sb.AppendLine($"• Khung giờ: **{draft.KhungGio}**");
+                    if (!string.IsNullOrEmpty(draft.DiaDiem))
+                        sb.AppendLine($"• Địa điểm: **{draft.DiaDiem}**");
+                    if (!string.IsNullOrEmpty(draft.TenKhach))
+                        sb.AppendLine($"• Họ tên người đặt: **{draft.TenKhach}**");
+                    if (!string.IsNullOrEmpty(draft.SoDienThoai))
+                        sb.AppendLine($"• Số điện thoại: **{draft.SoDienThoai}**");
+
+                    if (!string.IsNullOrEmpty(timeRoundedNote))
+                        sb.AppendLine(timeRoundedNote);
+
+                    sb.AppendLine("\nAnh/chị vui lòng bổ sung thêm " + string.Join(", ", missing) + " để em kiểm tra lịch trống và tạo lịch dự kiến nhé!");
                 }
-                if (!string.IsNullOrEmpty(draft.NgayChup) && DateTime.TryParseExact(draft.NgayChup, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime parsedD))
-                    sb.AppendLine($"• Ngày chụp: **{parsedD:dd/MM/yyyy}**");
-                if (!string.IsNullOrEmpty(draft.KhungGio))
-                    sb.AppendLine($"• Khung giờ: **{draft.KhungGio}**");
-                if (!string.IsNullOrEmpty(draft.DiaDiem))
-                    sb.AppendLine($"• Địa điểm: **{draft.DiaDiem}**");
-
-                if (!string.IsNullOrEmpty(timeRoundedNote))
-                    sb.AppendLine(timeRoundedNote);
-
-                sb.AppendLine("\nBạn vui lòng bổ sung thêm " + string.Join(", ", missing) + " để tôi kiểm tra lịch trống và tạo lịch dự kiến nhé!");
+                else
+                {
+                    sb.AppendLine("Dạ em sẵn sàng hỗ trợ lên lịch chụp giúp anh/chị ạ!");
+                    sb.AppendLine("Anh/chị vui lòng cho em biết " + string.Join(", ", missing) + " để em kiểm tra lịch trống ngay nhé!");
+                }
 
                 if (!draft.MaDichVu.HasValue)
                 {
                     foreach (var topSvc in snap.Services.OrderByDescending(x => x.GiaTien).Take(3))
                         res.FollowUpSuggestions.Add("Chọn " + topSvc.TenDichVu);
+                }
+                else if (string.IsNullOrEmpty(draft.NgayChup))
+                {
+                    res.FollowUpSuggestions.Add("Ngày mai");
+                    res.FollowUpSuggestions.Add("Cuối tuần này");
                 }
                 else if (string.IsNullOrEmpty(draft.KhungGio))
                 {
@@ -1391,42 +1624,51 @@ namespace HamaStudio.Helpers
                 return res;
             }
 
-            // ĐÃ ĐỦ CẢ 4 THÔNG TIN -> Kiểm tra lịch trống thực tế trong MongoDB và tạo thẻ BookingProposal!
+            // Đủ cả 6 thông tin -> kiểm tra MongoDB và tạo Proposal
             var selectedSvc = snap.Services.FirstOrDefault(s => s.MaDichVu == draft.MaDichVu.Value);
             if (selectedSvc == null)
             {
                 draft.MaDichVu = null;
-                res.Reply = "Xin lỗi, tôi không tìm thấy gói chụp này trong database. Bạn vui lòng chọn lại gói chụp nhé!";
+                state.Status = "collecting";
+                res.Reply = "Dạ em chưa tìm thấy gói chụp này trong hệ thống. Anh/chị chọn lại gói chụp giúp em nhé!";
                 return res;
             }
 
             DateTime shootDate = DateTime.ParseExact(draft.NgayChup, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-            var proposal = BuildBookingProposal(db, selectedSvc, shootDate, draft.KhungGio, draft.DiaDiem, isLoggedIn);
+            var proposal = BuildBookingProposal(db, selectedSvc, shootDate, draft.KhungGio, draft.DiaDiem, isLoggedIn, draft.TenKhach, draft.SoDienThoai);
             res.BookingProposal = proposal;
 
             if (proposal.IsSlotAvailable)
             {
-                var sb = new StringBuilder();
-                sb.AppendLine($"Tin vui! Khung giờ **{proposal.KhungGio}** ngày **{proposal.NgayChupDisplay}** của **{proposal.TenDichVu}** hiện **còn lịch trống** (còn {proposal.MaxSlots - proposal.BookedCount}/{proposal.MaxSlots} ekip).");
-                if (!string.IsNullOrEmpty(timeRoundedNote))
-                    sb.AppendLine(timeRoundedNote);
-                sb.AppendLine("Bạn kiểm tra lại phiếu lịch dự kiến bên dưới, sau đó chọn **Xác nhận lịch** hoặc **Chỉnh sửa lịch** để bổ sung thêm dịch vụ đi kèm / tính phí di chuyển nhé!");
-                res.Reply = sb.ToString().Trim();
+                state.Status = "awaiting_confirmation";
+                if (channel == "facebook")
+                {
+                    res.Reply = BuildMessengerProposalSummary(proposal, timeRoundedNote);
+                }
+                else
+                {
+                    var sb = new StringBuilder();
+                    sb.AppendLine($"Tin vui! Khung giờ **{proposal.KhungGio}** ngày **{proposal.NgayChupDisplay}** của **{proposal.TenDichVu}** hiện **còn lịch trống** (còn {proposal.MaxSlots - proposal.BookedCount}/{proposal.MaxSlots} ekip).");
+                    if (!string.IsNullOrEmpty(timeRoundedNote)) sb.AppendLine(timeRoundedNote);
+                    sb.AppendLine("Anh/chị kiểm tra lại phiếu lịch dự kiến bên dưới, sau đó bấm **Xác nhận lịch** hoặc **Chỉnh sửa lịch** nhé!");
+                    res.Reply = sb.ToString().Trim();
+                }
             }
             else
             {
+                state.Status = "collecting";
                 var sb = new StringBuilder();
-                sb.AppendLine($"Rất tiếc! Khung giờ **{proposal.KhungGio}** ngày **{proposal.NgayChupDisplay}** của **{proposal.TenDichVu}** hiện **đã hết chỗ** ({proposal.BookedCount}/{proposal.MaxSlots} ekip).");
+                sb.AppendLine($"Rất tiếc! Khung giờ **{proposal.KhungGio}** ngày **{proposal.NgayChupDisplay}** của **{proposal.TenDichVu}** hiện **không còn chỗ** ({proposal.BookedCount}/{proposal.MaxSlots} ekip).");
                 if (proposal.AlternativeSlots.Any())
                 {
                     sb.AppendLine($"Các khung giờ khác trong ngày **{proposal.NgayChupDisplay}** vẫn còn trống: **{string.Join(", ", proposal.AlternativeSlots)}**.");
-                    sb.AppendLine("Bạn hãy chọn một khung giờ còn trống bên dưới hoặc bấm **Chỉnh sửa lịch** để chọn ngày khác nhé!");
+                    sb.AppendLine("Anh/chị chọn khung giờ còn trống bên dưới hoặc nhắn ngày khác để em kiểm tra nhé!");
                     foreach (var alt in proposal.AlternativeSlots)
                         res.FollowUpSuggestions.Add($"Đổi sang khung giờ {alt}");
                 }
                 else
                 {
-                    sb.AppendLine($"Tất cả khung giờ ngày **{proposal.NgayChupDisplay}** đều đã kín. Bạn vui lòng nhắn ngày chụp khác hoặc bấm **Chỉnh sửa lịch** nhé!");
+                    sb.AppendLine($"Tất cả khung giờ còn lại ngày **{proposal.NgayChupDisplay}** đều không khả dụng. Anh/chị nhắn ngày chụp khác giúp em nhé!");
                 }
                 res.Reply = sb.ToString().Trim();
             }
@@ -1434,10 +1676,496 @@ namespace HamaStudio.Helpers
             return res;
         }
 
+        private static ChatReplyResult HandleExplicitConfirmation(
+            MongoDBContext db,
+            StudioSnapshot snap,
+            ChatAiState state,
+            string channel,
+            bool isLoggedIn,
+            string poweredBy)
+        {
+            var draft = state.Draft;
+            var svc = snap.Services.FirstOrDefault(s => s.MaDichVu == draft.MaDichVu.Value);
+            if (svc == null || !DateTime.TryParseExact(draft.NgayChup, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime dt))
+            {
+                state.Status = "collecting";
+                return new ChatReplyResult
+                {
+                    PoweredBy = poweredBy,
+                    UpdatedState = state,
+                    UpdatedDraft = draft,
+                    Reply = "Dạ thông tin lịch đang thiếu dữ liệu, anh/chị nhắn lại giúp em gói chụp và ngày muốn đặt ạ!"
+                };
+            }
+
+            var proposal = BuildBookingProposal(db, svc, dt, draft.KhungGio, draft.DiaDiem, isLoggedIn, draft.TenKhach, draft.SoDienThoai);
+            if (!proposal.IsSlotAvailable)
+            {
+                state.Status = "collecting";
+                return new ChatReplyResult
+                {
+                    PoweredBy = poweredBy,
+                    UpdatedState = state,
+                    UpdatedDraft = draft,
+                    BookingProposal = proposal,
+                    Reply = $"Rất tiếc khung giờ **{proposal.KhungGio}** ngày **{proposal.NgayChupDisplay}** vừa hết chỗ. Anh/chị chọn khung giờ khác hoặc đổi ngày giúp em nhé!"
+                };
+            }
+
+            if (channel == "facebook")
+            {
+                // Theo GoDine I4: trên Messenger chuyển nhân viên xác nhận & gửi VietQR với đủ thông tin khách
+                state.Status = "submitted";
+                state.Draft = new ChatBookingDraft { IsActive = false };
+                return new ChatReplyResult
+                {
+                    PoweredBy = poweredBy,
+                    NeedsAdminContact = true,
+                    ContactInfo = GetPublicContactInfo(),
+                    UpdatedState = state,
+                    UpdatedDraft = state.Draft,
+                    Reply = $"Dạ em đã ghi nhận yêu cầu giữ lịch dự kiến cho anh/chị:\n"
+                        + $"• Gói: **{proposal.TenDichVu}** ({proposal.GiaTienText})\n"
+                        + $"• Thời gian: **{proposal.KhungGio}** ngày **{proposal.NgayChupDisplay}**\n"
+                        + $"• Địa điểm: **{proposal.DiaDiem}**\n"
+                        + $"• Người đặt: **{proposal.TenKhach}** — SĐT: **{proposal.SoDienThoai}**\n\n"
+                        + "Nhân viên Hama Studio đã nhận thông báo và sẽ liên hệ lại qua Messenger/SĐT để xác nhận lịch & hướng dẫn đặt cọc 30% sớm nhất ạ!"
+                };
+            }
+
+            return new ChatReplyResult
+            {
+                PoweredBy = poweredBy,
+                UpdatedState = state,
+                UpdatedDraft = draft,
+                BookingProposal = proposal,
+                Reply = "Dạ lịch dự kiến của anh/chị vẫn còn trống! Anh/chị vui lòng bấm nút **Xác nhận lịch** ngay trên phiếu bên dưới để hệ thống tạo đơn chính thức (mã đơn `#HM...`) ạ."
+            };
+        }
+
+        private static string BuildMessengerProposalSummary(ChatBookingProposal proposal, string timeRoundedNote)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine($"Dạ khung giờ **{proposal.KhungGio}** ngày **{proposal.NgayChupDisplay}** của gói **{proposal.TenDichVu}** ({proposal.GiaTienText}) hiện **còn lịch trống** (còn {proposal.MaxSlots - proposal.BookedCount}/{proposal.MaxSlots} ekip)!");
+            if (!string.IsNullOrEmpty(timeRoundedNote)) sb.AppendLine(timeRoundedNote);
+            sb.AppendLine($"• Địa điểm: **{proposal.DiaDiem}**");
+            if (!string.IsNullOrEmpty(proposal.TenKhach) || !string.IsNullOrEmpty(proposal.SoDienThoai))
+                sb.AppendLine($"• Người đặt: **{proposal.TenKhach}** — SĐT: **{proposal.SoDienThoai}**");
+            sb.AppendLine("Anh/chị nhắn **Đúng rồi / Chốt** để nhân viên xác nhận lịch & gửi thông tin đặt cọc 30%, hoặc nhắn nếu muốn sửa thông tin ạ!");
+            return sb.ToString().Trim();
+        }
+
+        private static List<string> GetMissingFields(ChatBookingDraft draft)
+        {
+            var missing = new List<string>();
+            if (!draft.MaDichVu.HasValue) missing.Add("**tên gói chụp** (vd: kỷ yếu, cưới studio, chân dung, gia đình...)");
+            if (string.IsNullOrEmpty(draft.NgayChup)) missing.Add("**ngày chụp** (vd: ngày mai, cuối tuần, 25/12/2026)");
+            if (string.IsNullOrEmpty(draft.KhungGio)) missing.Add("**khung giờ** (`08:00`, `10:00`, `14:00`, `16:00`, `19:00`)");
+            if (string.IsNullOrEmpty(draft.DiaDiem)) missing.Add("**địa chỉ chụp** (hoặc *chụp tại studio*)");
+            if (string.IsNullOrEmpty(draft.TenKhach)) missing.Add("**họ tên người đặt**");
+            if (string.IsNullOrEmpty(draft.SoDienThoai)) missing.Add("**số điện thoại liên hệ**");
+            return missing;
+        }
+
+        private static List<string> GetMissingFieldLabelsPlain(ChatBookingDraft draft)
+        {
+            var missing = new List<string>();
+            if (draft == null || !draft.MaDichVu.HasValue) missing.Add("gói chụp (service_id)");
+            if (draft == null || string.IsNullOrEmpty(draft.NgayChup)) missing.Add("ngày chụp (date)");
+            if (draft == null || string.IsNullOrEmpty(draft.KhungGio)) missing.Add("khung giờ (slot)");
+            if (draft == null || string.IsNullOrEmpty(draft.DiaDiem)) missing.Add("địa chỉ chụp (address)");
+            if (draft == null || string.IsNullOrEmpty(draft.TenKhach)) missing.Add("họ tên người đặt (customer_name)");
+            if (draft == null || string.IsNullOrEmpty(draft.SoDienThoai)) missing.Add("số điện thoại (customer_phone)");
+            return missing;
+        }
+
+        private static string BuildMissingReminderShort(StudioSnapshot snap, ChatBookingDraft draft)
+        {
+            var missing = GetMissingFields(draft);
+            if (!missing.Any())
+                return "Hiện phiếu lịch dự kiến của anh/chị đã đủ thông tin — anh/chị nhắn **Ok** (hoặc bấm Xác nhận lịch) để hoàn tất nhé!";
+
+            var parts = new List<string>();
+            if (draft.MaDichVu.HasValue)
+            {
+                var s = snap.Services.FirstOrDefault(x => x.MaDichVu == draft.MaDichVu.Value);
+                if (s != null) parts.Add(s.TenDichVu);
+            }
+            if (!string.IsNullOrEmpty(draft.NgayChup)) parts.Add(draft.NgayChup);
+            if (!string.IsNullOrEmpty(draft.KhungGio)) parts.Add(draft.KhungGio);
+            if (!string.IsNullOrEmpty(draft.DiaDiem)) parts.Add(draft.DiaDiem);
+            if (!string.IsNullOrEmpty(draft.TenKhach)) parts.Add(draft.TenKhach);
+            if (!string.IsNullOrEmpty(draft.SoDienThoai)) parts.Add(draft.SoDienThoai);
+
+            string have = parts.Any() ? $" (đã ghi nhận: {string.Join(" • ", parts)})" : "";
+            return $"Để tiếp tục lên lịch chụp{have}, anh/chị bổ sung giúp em {string.Join(", ", missing)} nhé!";
+        }
+
+        private static bool IsComplaintOrHandoffRequest(string norm)
+        {
+            return ChatNlpParsers.ContainsAny(norm,
+                "admin", "nhan vien", "tiep quan", "nguoi that", "tu van vien", "tu van truc tiep",
+                "khieu nai", "hoan tien", "chup xau", "thai do", "lua dao", "buc minh", "qua te",
+                "giam gia rieng", "voucher", "khuyen mai rieng", "hop tac", "tuyen dung", "concept rieng",
+                "doi lich gap", "gap chu", "contact admin", "human");
+        }
+
+        private static bool IsGreetingOrSmalltalk(string norm, out string customReply)
+        {
+            customReply = null;
+            if (norm.Length > 45) return false;
+
+            if (ChatNlpParsers.HasToken(norm, "cam on", "thanks", "thank you", "tks"))
+            {
+                customReply = "Dạ không có chi ạ! Anh/chị cần tư vấn thêm gói chụp hoặc kiểm tra lịch trống cứ nhắn em nhé.";
+                return true;
+            }
+            if (ChatNlpParsers.HasToken(norm, "tam biet", "bye", "hen gap lai"))
+            {
+                customReply = "Dạ chào anh/chị, chúc anh/chị một ngày thật nhiều niềm vui! Hama Studio luôn sẵn sàng hỗ trợ khi anh/chị cần ạ.";
+                return true;
+            }
+            if (ChatNlpParsers.HasToken(norm, "xin chao", "chao ban", "chao shop", "chao studio", "chao ad", "chao em", "hello", "hi", "hey", "alo", "ok", "oke"))
+            {
+                return true;
+            }
+            return false;
+        }
+
+        private static List<DichVuBoSung> FindMatchingAddons(string norm, DichVu targetSvc, List<DichVuBoSung> allAddons)
+        {
+            var candidates = (targetSvc.DichVuBoSungs != null && targetSvc.DichVuBoSungs.Any())
+                ? targetSvc.DichVuBoSungs.ToList()
+                : allAddons;
+
+            var matched = new List<DichVuBoSung>();
+            var queryTokens = new HashSet<string>(ChatNlpParsers.TokenizeWords(norm).Where(t => t.Length >= 2));
+
+            foreach (var a in candidates)
+            {
+                string addonNorm = ChatNlpParsers.NormalizeText(a.TenDVBS);
+                var addonTokens = ChatNlpParsers.TokenizeWords(addonNorm).Where(t => t.Length >= 2).ToList();
+                bool hit = (!string.IsNullOrEmpty(addonNorm) && norm.Contains(addonNorm))
+                    || addonTokens.Any(tok => queryTokens.Contains(tok))
+                    || (norm.Contains("makeup") && addonNorm.Contains("trang diem"))
+                    || (norm.Contains("trang diem") && addonNorm.Contains("makeup"));
+                if (hit) matched.Add(a);
+            }
+            return matched;
+        }
+
+        private static string BuildDateAvailabilityText(
+            MongoDBContext db,
+            StudioSnapshot snap,
+            DateTime targetDate,
+            List<DichVu> filterServices,
+            DateTime now)
+        {
+            var rangeStart = targetDate.Date.AddDays(-1);
+            var rangeEnd = targetDate.Date.AddDays(2);
+            var bookings = db.DatLiches
+                .Find(b => b.NgayChup >= rangeStart && b.NgayChup < rangeEnd && b.TrangThai != "Đã hủy")
+                .ToList()
+                .Where(b => b.NgayChup.ToLocalTime().Date == targetDate.Date || b.NgayChup.Date == targetDate.Date)
+                .ToList();
+
+            var servicesToCheck = (filterServices != null && filterServices.Any()) ? filterServices : snap.Services;
+            var validSlotsForDay = OfficialSlots.Where(s => !ChatNlpParsers.IsSlotInPast(targetDate, s, now)).ToList();
+
+            var sb = new StringBuilder();
+            sb.AppendLine($"Tình trạng lịch trống ngày **{targetDate:dd/MM/yyyy}** ({ChatNlpParsers.FoldDayLabel(targetDate)}):");
+
+            if (!validSlotsForDay.Any())
+            {
+                sb.AppendLine("• Tất cả các khung giờ chụp trong ngày hôm nay đều đã qua ạ.");
+                return sb.ToString().Trim();
+            }
+
+            var fullyOpen = new List<DichVu>();
+            var partiallyBooked = new List<string>();
+            var fullyBooked = new List<string>();
+
+            foreach (var svc in servicesToCheck)
+            {
+                int maxSlots = Math.Max(1, svc.GioiHanTho);
+                var svcBookings = bookings.Where(b => b.MaDichVu == svc.MaDichVu).ToList();
+
+                var openSlots = new List<string>();
+                var closedSlots = new List<string>();
+                foreach (var s in validSlotsForDay)
+                {
+                    int cnt = svcBookings.Count(b => string.Equals((b.KhungGio ?? "").Trim(), s, StringComparison.OrdinalIgnoreCase));
+                    if (cnt < maxSlots) openSlots.Add($"{s} (còn {maxSlots - cnt}/{maxSlots})");
+                    else closedSlots.Add(s);
+                }
+
+                if (openSlots.Count == validSlotsForDay.Count && validSlotsForDay.Count == OfficialSlots.Length)
+                {
+                    fullyOpen.Add(svc);
+                }
+                else if (!openSlots.Any())
+                {
+                    fullyBooked.Add($"• **{svc.TenDichVu}**: Đã kín các khung giờ khả dụng.");
+                }
+                else
+                {
+                    string closedNote = closedSlots.Any() ? $" | Hết chỗ: {string.Join(", ", closedSlots)}" : "";
+                    partiallyBooked.Add($"• **{svc.TenDichVu}** ({svc.GiaTien.ToString("N0", ViCulture)} đ): Còn trống {string.Join(", ", openSlots)}{closedNote}");
+                }
+            }
+
+            if (fullyOpen.Any())
+            {
+                sb.AppendLine($"- **Còn trống đầy đủ cả 5 khung giờ** ({fullyOpen.Count} gói):");
+                foreach (var svc in fullyOpen)
+                    sb.AppendLine($"  • **{svc.TenDichVu}** — {svc.GiaTien.ToString("N0", ViCulture)} đ (tối đa {Math.Max(1, svc.GioiHanTho)} ekip/ca)");
+            }
+
+            if (partiallyBooked.Any())
+            {
+                sb.AppendLine("- **Các gói còn chỗ:**");
+                foreach (var line in partiallyBooked) sb.AppendLine("  " + line);
+            }
+
+            if (fullyBooked.Any())
+            {
+                sb.AppendLine("- **Gói đã kín lịch:**");
+                foreach (var line in fullyBooked) sb.AppendLine("  " + line);
+            }
+
+            return sb.ToString().Trim();
+        }
+
+        private static string TryExtractAddress(string message, bool waitingOnlyForAddress, List<DichVu> matchedServices)
+        {
+            if (string.IsNullOrWhiteSpace(message)) return null;
+            string trimmed = message.Trim();
+            string normFull = ChatNlpParsers.NormalizeWithAbbreviations(trimmed);
+
+            if (Regex.IsMatch(normFull, @"(?:chup\s+tai|tai|o)\s+(?:hama\s+)?studio\b") ||
+                normFull.Contains("chup tai studio") ||
+                normFull.Contains("hama studio"))
+            {
+                return StudioAddressFull;
+            }
+
+            if (Regex.IsMatch(trimmed, @"[+,;|\r\n]") || trimmed.Contains(" - "))
+            {
+                var rawSegments = Regex.Split(trimmed, @"\s*(?:[+,;|\r\n]+|\s+-\s+)\s*")
+                    .Select(s => s.Trim())
+                    .Where(s => !string.IsNullOrEmpty(s))
+                    .ToList();
+
+                if (rawSegments.Count >= 2)
+                {
+                    var locationParts = new List<string>();
+                    foreach (var seg in rawSegments)
+                    {
+                        string segNorm = ChatNlpParsers.NormalizeWithAbbreviations(seg);
+                        if (string.IsNullOrWhiteSpace(segNorm)) continue;
+
+                        if (segNorm == "studio" || segNorm == "tai studio" || segNorm == "o studio" || segNorm == "chup tai studio")
+                            return StudioAddressFull;
+
+                        if (IsPureDateSegment(seg) || IsPureTimeSegment(seg)) continue;
+                        if (ChatNlpParsers.NormalizeVnMobile(seg) != null) continue;
+                        if (Regex.IsMatch(segNorm, @"^(?:ho\s*(?:va\s*)?ten|ten|sdt|so\s*dien\s*thoai|dien\s*thoai|nguoi\s*dat)\b")) continue;
+                        if (IsPureServiceOrCommandSegment(seg, matchedServices)) continue;
+
+                        string cleanedSeg = Regex.Replace(seg, @"^(?:địa\s*chỉ(?:\s*chụp)?|địa\s*điểm(?:\s*chụp)?|chụp\s*tại|chụp\s*ở|tại|ở|address)\s*:?\s*", "", RegexOptions.IgnoreCase).Trim();
+                        cleanedSeg = StripInlineDateTimeFromSegment(cleanedSeg);
+                        if (string.IsNullOrWhiteSpace(cleanedSeg) || IsPureServiceOrCommandSegment(cleanedSeg, matchedServices)) continue;
+                        if (cleanedSeg.Length >= 2) locationParts.Add(cleanedSeg);
+                    }
+
+                    if (locationParts.Any())
+                    {
+                        string joined = string.Join(", ", locationParts).Trim(' ', ',', '.', '-', ':');
+                        if (joined.Length >= 3) return joined;
+                    }
+                }
+            }
+
+            var match = Regex.Match(
+                trimmed,
+                @"(?:địa\s*chỉ(?:\s*chụp)?|địa\s*điểm(?:\s*chụp)?|chụp\s*tại|chụp\s*ở|tại|ở|address)\s*:?\s*([^;\n]+)",
+                RegexOptions.IgnoreCase);
+
+            if (match.Success)
+            {
+                string addr = match.Groups[1].Value.Trim();
+                addr = Regex.Split(addr, @"\s*(?:,?\s*(?:họ\s*(?:và\s*)?tên|tên(?:\s+người\s+đặt)?|sđt|sdt|số\s*điện\s*thoại)\b|\s+(?:vào\s+ngày|ngày\s+\d|lúc\s+\d|\d{1,2}h\b|\d{1,2}:\d{2}|khung\s+giờ|gói\s+)|0\d{9}\b|\+84\d{9}\b)", RegexOptions.IgnoreCase)[0];
+                addr = addr.Trim(' ', ',', '.', '-', ':', '+');
+                string addrNorm = ChatNlpParsers.NormalizeText(addr);
+                if (addrNorm == "studio" || addrNorm == "hama studio") return StudioAddressFull;
+                if (addr.Length >= 3 && !ChatNlpParsers.ContainsAny(addrNorm, "con trong", "bao nhieu", "goi nao"))
+                    return addr;
+            }
+
+            string residual = ExtractResidualAddress(trimmed, matchedServices);
+            if (!string.IsNullOrWhiteSpace(residual))
+            {
+                string resNorm = ChatNlpParsers.NormalizeText(residual);
+                if (resNorm == "studio" || resNorm == "hama studio") return StudioAddressFull;
+                return residual;
+            }
+
+            if (waitingOnlyForAddress)
+            {
+                if (normFull == "studio" || normFull.Contains("tai studio") || normFull.Contains("chup tai studio"))
+                    return StudioAddressFull;
+
+                string cleaned = Regex.Replace(trimmed, @"^(?:địa\s*chỉ|tại|ở)\s*:?\s*", "", RegexOptions.IgnoreCase).Trim();
+                if (cleaned.Length >= 3 && !ChatNlpParsers.ContainsAny(ChatNlpParsers.NormalizeText(cleaned), "huy", "thoi", "bang gia", "bao nhieu", "con trong"))
+                    return cleaned;
+            }
+
+            return null;
+        }
+
+        private static bool IsPureDateSegment(string seg)
+        {
+            var pd = ChatNlpParsers.TryExtractDateDetailed(seg, DateTime.Today);
+            if (!pd.Date.HasValue) return false;
+            string s = ChatNlpParsers.NormalizeWithAbbreviations(seg);
+            s = Regex.Replace(s, @"\b(hom nay|ngay mai|ngay kia|ngay mot|cuoi tuan|tuan sau|tuan toi|thu\s*[2-7]|thu\s*(hai|ba|tu|nam|sau|bay)|chu\s*nhat|t[2-7]|cn|today|tomorrow|vao|ngay|thang|nam|luc)\b", " ");
+            s = Regex.Replace(s, @"\b\d{1,4}([\/\-]\d{1,2}){1,2}\b", " ");
+            s = Regex.Replace(s, @"\b\d{1,4}\b", " ");
+            return Regex.Replace(s, @"[^a-z0-9]", "").Trim().Length == 0;
+        }
+
+        private static bool IsPureTimeSegment(string seg)
+        {
+            if (ChatNlpParsers.TryExtractTimeSlot(seg, out _) == null) return false;
+            string s = ChatNlpParsers.NormalizeWithAbbreviations(seg);
+            s = Regex.Replace(s, @"\b\d{1,2}\s*(?::\d{2}|(?:h|g|gio)(?:\s*\d{0,2}|ruoi)?|ruoi)?\s*(?:sang|trua|chieu|toi|am|pm)?\b", " ");
+            s = Regex.Replace(s, @"\b(khung|gio|luc|vao|buoi|sang|trua|chieu|muon|toi|ca)\b", " ");
+            return Regex.Replace(s, @"[^a-z0-9]", "").Trim().Length == 0;
+        }
+
+        private static bool IsPureServiceOrCommandSegment(string seg, List<DichVu> matchedServices)
+        {
+            string norm = ChatNlpParsers.NormalizeWithAbbreviations(seg);
+            if (Regex.IsMatch(norm, @"\b\d+[a-z]?\s+[a-z]{2,}")) return false;
+            if (ChatNlpParsers.ContainsAny(norm, "da nang", "ha noi", "ho chi minh", "sai gon", "hue", "hoi an", "quang nam", "quang ngai", "nha trang", "da lat", "duong", "phuong", "quan", "thanh pho", "bien"))
+                return false;
+
+            var words = ChatNlpParsers.TokenizeWords(norm);
+            if (!words.Any()) return true;
+
+            var nonAddrWords = new HashSet<string>
+            {
+                "toi", "minh", "em", "anh", "chi", "muon", "can", "dat", "lich", "book", "booking", "chup",
+                "goi", "dich", "vu", "chon", "cho", "giup", "len", "dang", "ky", "la", "va", "voi",
+                "cuoi", "prewedding", "wedding", "studio", "ngoai", "canh", "cao", "cap", "co", "ban",
+                "ky", "yeu", "lop", "premium", "gia", "dinh", "chan", "dung", "nghe", "thuat",
+                "portrait", "profile", "doanh", "nhan", "san", "pham", "my", "nang", "tho", "vuon", "hoa",
+                "su", "kien", "event", "em", "be", "newborn", "baby", "tot", "nghiep"
+            };
+
+            if (matchedServices != null)
+            {
+                foreach (var svc in matchedServices)
+                {
+                    foreach (var w in ChatNlpParsers.TokenizeWords(ChatNlpParsers.NormalizeText(svc.TenDichVu)))
+                        nonAddrWords.Add(w);
+                    if (svc.DanhMucDichVu != null)
+                    {
+                        foreach (var w in ChatNlpParsers.TokenizeWords(ChatNlpParsers.NormalizeText(svc.DanhMucDichVu.TenDanhMuc)))
+                            nonAddrWords.Add(w);
+                    }
+                }
+            }
+
+            return words.All(w => nonAddrWords.Contains(w));
+        }
+
+        private static string StripInlineDateTimeFromSegment(string seg)
+        {
+            string s = seg;
+            s = Regex.Replace(s, @"\b(?:vào\s+)?(?:ngày\s+)?\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{4})?\b", "", RegexOptions.IgnoreCase);
+            s = Regex.Replace(s, @"\b(?:lúc\s+)?\d{1,2}\s*(?::\d{2}|h\d{0,2}|giờ(?:\s*\d{2})?)\s*(?:sáng|trưa|chiều|tối|am|pm)?\b", "", RegexOptions.IgnoreCase);
+            s = Regex.Replace(s, @"\b(?:hôm\s+nay|ngày\s+mai|ngày\s+kia|cuối\s+tuần)\b", "", RegexOptions.IgnoreCase);
+            s = Regex.Replace(s, @"^(?:tại|ở|địa\s*chỉ|địa\s*điểm)\s*:?\s*", "", RegexOptions.IgnoreCase);
+            return Regex.Replace(s, @"\s{2,}", " ").Trim(' ', ',', '.', '-', ':');
+        }
+
+        private static string ExtractResidualAddress(string rawMessage, List<DichVu> matchedServices)
+        {
+            string s = rawMessage;
+            s = Regex.Replace(s, @"\b\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2}\b", " ", RegexOptions.IgnoreCase);
+            s = Regex.Replace(s, @"\b(?:vào\s+)?(?:ngày\s+)?\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{4})?\b", " ", RegexOptions.IgnoreCase);
+            s = Regex.Replace(s, @"(?:ngày\s*)?\b\d{1,2}\s+tháng\s+\d{1,2}(?:\s*(?:năm\s*)?\d{4})?\b", " ", RegexOptions.IgnoreCase);
+            s = Regex.Replace(s, @"\b(?:hôm\s+nay|ngày\s+mai|ngày\s+kia|ngày\s+mốt|cuối\s+tuần|tuần\s+sau|tuần\s+tới|thứ\s*[2-7]|chủ\s+nhật)\b", " ", RegexOptions.IgnoreCase);
+            s = Regex.Replace(s, @"\b(?:lúc\s+|khung\s+giờ\s+)?\d{1,2}\s*(?::\d{2}|h\d{0,2}|giờ(?:\s*\d{2})?)\s*(?:sáng|trưa|chiều|tối|am|pm)?\b", " ", RegexOptions.IgnoreCase);
+            s = Regex.Replace(s, @"\b(?:buổi\s+)?(?:sáng|trưa|chiều\s+muộn|chiều|tối)\b", " ", RegexOptions.IgnoreCase);
+
+            if (matchedServices != null)
+            {
+                foreach (var svc in matchedServices)
+                {
+                    if (!string.IsNullOrWhiteSpace(svc.TenDichVu))
+                        s = Regex.Replace(s, Regex.Escape(svc.TenDichVu), " ", RegexOptions.IgnoreCase);
+                }
+            }
+
+            var strippedTokens = new List<string>();
+            var leadNoise = new HashSet<string>
+            {
+                "toi", "minh", "em", "anh", "chi", "muon", "can", "dat", "lich", "book", "chup",
+                "goi", "dich", "vu", "chon", "cho", "giup", "len", "dang", "ky", "vao", "luc",
+                "ngay", "gio", "khung", "nhanh", "nhe", "nha", "a", "voi", "tai", "o", "dia", "chi", "diem",
+                "doi", "sang", "sua", "chuyen", "cuoi", "prewedding", "wedding", "ky", "yeu", "gia", "dinh",
+                "chan", "dung", "profile", "doanh", "nhan", "san", "pham", "my", "pham", "nang", "tho",
+                "su", "kien", "em", "be", "newborn", "cao", "cap", "co", "ban", "ngoai", "canh", "premium", "lop"
+            };
+
+            var rawParts = s.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            bool startedAddress = false;
+            foreach (var tok in rawParts)
+            {
+                string cleanTok = tok.Trim(',', '.', ';', '-', ':', '+');
+                string normTok = ChatNlpParsers.NormalizeText(cleanTok);
+                if (string.IsNullOrEmpty(normTok)) continue;
+
+                if (!startedAddress && leadNoise.Contains(normTok)) continue;
+
+                startedAddress = true;
+                strippedTokens.Add(tok);
+            }
+
+            while (strippedTokens.Count > 0)
+            {
+                string lastNorm = ChatNlpParsers.NormalizeText(strippedTokens[strippedTokens.Count - 1].Trim(',', '.', '!', '?', ' '));
+                if (lastNorm == "nhe" || lastNorm == "a" || lastNorm == "nha" || lastNorm == "giup" || lastNorm == "toi" || lastNorm == "voi")
+                    strippedTokens.RemoveAt(strippedTokens.Count - 1);
+                else
+                    break;
+            }
+
+            string candidate = string.Join(" ", strippedTokens).Trim(' ', ',', '.', '-', ':', ';', '+');
+            if (candidate.Length < 4) return null;
+
+            string candNorm = ChatNlpParsers.NormalizeText(candidate);
+            if (candidate.Contains("?") || ChatNlpParsers.ContainsAny(candNorm,
+                "con trong", "trong khong", "lich trong", "con cho", "con lich", "nhung goi nao",
+                "goi nao", "gio nao", "khung gio nao", "bao nhieu", "nhu the nao", "co khong",
+                "tu van", "so sanh", "re nhat", "dat nhat", "cao nhat", "thap nhat", "duoi ",
+                "bang gia", "dac quyen", "bo sung", "available", "what", "which", "how much"))
+            {
+                return null;
+            }
+
+            var candWords = ChatNlpParsers.TokenizeWords(candNorm);
+            if (candWords.Count < 2 && !Regex.IsMatch(candidate, @"\d")) return null;
+
+            return candidate;
+        }
+
         private static List<DichVu> FindMatchingServices(string normalizedQuery, StudioSnapshot snap)
         {
             var scored = new List<Tuple<DichVu, int>>();
-            var queryTokens = TokenizeWords(normalizedQuery);
+            var queryTokens = ChatNlpParsers.TokenizeWords(normalizedQuery);
 
             var stopWords = new HashSet<string>
             {
@@ -1445,7 +2173,7 @@ namespace HamaStudio.Helpers
                 "tien", "gia", "co", "khong", "nao", "gi", "gom", "nhung", "dac", "quyen", "toi",
                 "muon", "xem", "chi", "tiet", "studio", "hama", "tai", "duoc", "the", "voi", "ngay",
                 "mai", "hom", "nay", "sao", "nhu", "khi", "thi", "trong", "nha", "ngoai", "dat",
-                "lich", "luc", "gio", "dia", "chi", "chon", "book", "va", "tai", "da", "nang", "tran", "phu"
+                "lich", "luc", "gio", "dia", "chi", "chon", "book", "va", "da", "nang", "tran", "phu"
             };
 
             var meaningfulTokens = queryTokens.Where(t => t.Length >= 2 && !stopWords.Contains(t)).Distinct().ToList();
@@ -1453,18 +2181,16 @@ namespace HamaStudio.Helpers
             foreach (var svc in snap.Services)
             {
                 int score = 0;
-                string svcName = NormalizeText(svc.TenDichVu);
-                string catName = NormalizeText(svc.DanhMucDichVu?.TenDanhMuc ?? "");
-                string desc = NormalizeText(svc.MoTa ?? "");
+                string svcName = ChatNlpParsers.NormalizeText(svc.TenDichVu);
+                string catName = ChatNlpParsers.NormalizeText(svc.DanhMucDichVu?.TenDanhMuc ?? "");
+                string desc = ChatNlpParsers.NormalizeText(svc.MoTa ?? "");
 
-                var svcWords = new HashSet<string>(TokenizeWords(svcName));
-                var catWords = new HashSet<string>(TokenizeWords(catName));
-                var descWords = new HashSet<string>(TokenizeWords(desc));
+                var svcWords = new HashSet<string>(ChatNlpParsers.TokenizeWords(svcName));
+                var catWords = new HashSet<string>(ChatNlpParsers.TokenizeWords(catName));
+                var descWords = new HashSet<string>(ChatNlpParsers.TokenizeWords(desc));
 
-                if (!string.IsNullOrEmpty(svcName) && normalizedQuery.Contains(svcName))
-                    score += 25;
-                if (!string.IsNullOrEmpty(catName) && catName.Length >= 4 && normalizedQuery.Contains(catName))
-                    score += 12;
+                if (!string.IsNullOrEmpty(svcName) && normalizedQuery.Contains(svcName)) score += 25;
+                if (!string.IsNullOrEmpty(catName) && catName.Length >= 4 && normalizedQuery.Contains(catName)) score += 12;
 
                 foreach (var tok in meaningfulTokens)
                 {
@@ -1473,13 +2199,11 @@ namespace HamaStudio.Helpers
                     if (descWords.Contains(tok)) score += 2;
                 }
 
-                // Distinguishing modifiers (studio vs ngoai canh / cao cap / co ban)
                 if (normalizedQuery.Contains("ngoai canh") && svcName.Contains("ngoai canh")) score += 8;
                 if (normalizedQuery.Contains("cao cap") && svcName.Contains("cao cap")) score += 8;
                 if (normalizedQuery.Contains("co ban") && svcName.Contains("co ban")) score += 8;
                 if (normalizedQuery.Contains("cuoi studio") && svcName.Contains("cuoi studio")) score += 12;
 
-                // Synonym boost (VI + EN)
                 if ((normalizedQuery.Contains("wedding") || normalizedQuery.Contains("cuoi") || normalizedQuery.Contains("prewedding")) &&
                     (svcName.Contains("cuoi") || catName.Contains("cuoi") || svcName.Contains("wedding")))
                     score += 10;
@@ -1507,8 +2231,7 @@ namespace HamaStudio.Helpers
                 if (normalizedQuery.Contains("doanh nhan") && svcName.Contains("doanh nhan"))
                     score += 10;
 
-                if (score >= 6)
-                    scored.Add(Tuple.Create(svc, score));
+                if (score >= 6) scored.Add(Tuple.Create(svc, score));
             }
 
             if (!scored.Any()) return new List<DichVu>();
@@ -1520,43 +2243,44 @@ namespace HamaStudio.Helpers
                 .ToList();
         }
 
-        private static List<string> TokenizeWords(string text)
+        private static bool IsDraftComplete(ChatBookingDraft d)
         {
-            if (string.IsNullOrWhiteSpace(text)) return new List<string>();
-            return text
-                .Split(new[] { ' ', ',', '.', '?', '!', ':', ';', '-', '/', '(', ')', '[', ']', '+', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-                .ToList();
+            return d != null && d.IsActive &&
+                   d.MaDichVu.HasValue &&
+                   !string.IsNullOrWhiteSpace(d.NgayChup) &&
+                   !string.IsNullOrWhiteSpace(d.KhungGio) &&
+                   !string.IsNullOrWhiteSpace(d.DiaDiem) &&
+                   !string.IsNullOrWhiteSpace(d.TenKhach) &&
+                   !string.IsNullOrWhiteSpace(d.SoDienThoai);
         }
 
-        private static bool IsGreetingOnly(string norm)
+        private static ChatBookingDraft CloneDraft(ChatBookingDraft src)
         {
-            if (norm.Length > 35) return false;
-            return ContainsAny(norm, "xin chao", "chao ban", "chao shop", "chao studio", "hello", "hi", "hey", "alo", "ni hao");
-        }
-
-        private static bool ContainsAny(string haystack, params string[] keywords)
-        {
-            foreach (var kw in keywords)
+            if (src == null) return null;
+            return new ChatBookingDraft
             {
-                if (haystack.Contains(kw)) return true;
-            }
-            return false;
+                MaDichVu = src.MaDichVu,
+                NgayChup = src.NgayChup,
+                KhungGio = src.KhungGio,
+                DiaDiem = src.DiaDiem,
+                TenKhach = src.TenKhach,
+                SoDienThoai = src.SoDienThoai,
+                IsActive = src.IsActive
+            };
         }
 
-        private static string NormalizeText(string input)
+        private static ChatAiState CloneAiState(ChatAiState src)
         {
-            if (string.IsNullOrWhiteSpace(input)) return "";
-            string formD = input.ToLowerInvariant().Normalize(NormalizationForm.FormD);
-            var sb = new StringBuilder(formD.Length);
-            foreach (char ch in formD)
+            if (src == null) return new ChatAiState();
+            return new ChatAiState
             {
-                var uc = CharUnicodeInfo.GetUnicodeCategory(ch);
-                if (uc != UnicodeCategory.NonSpacingMark)
-                {
-                    sb.Append(ch == 'đ' ? 'd' : ch);
-                }
-            }
-            return sb.ToString().Normalize(NormalizationForm.FormC);
+                Status = string.IsNullOrWhiteSpace(src.Status) ? "faq" : src.Status,
+                Draft = CloneDraft(src.Draft),
+                LastDiscussedServiceIds = src.LastDiscussedServiceIds != null ? new List<int>(src.LastDiscussedServiceIds) : new List<int>(),
+                LastDiscussedDate = src.LastDiscussedDate ?? "",
+                LastAskedField = src.LastAskedField ?? "",
+                ErrorStreak = src.ErrorStreak
+            };
         }
     }
 }
